@@ -1,0 +1,29 @@
+{
+  "schema_version": "1",
+  "name": "CAP Engineering Documentation",
+  "font_stack": "DejaVu Sans, Arial, sans-serif",
+  "color": {
+    "muted": "#475569",
+    "surface_alt": "#F8FAFC",
+    "line": "#CBD5E1"
+  },
+  "type": {
+    "body_pt": 10.5,
+    "heading_pt": 18,
+    "subtitle_pt": 12,
+    "chip_pt": 9
+  },
+  "layout": {
+    "spacing_px": 8,
+    "min_body_contrast": 4.5,
+    "min_visual_contrast": 3,
+    "svg_text_min_px": 12
+  },
+  "semantics": {
+    "complete": "Complete",
+    "in_flight": "In flight",
+    "blocked": "Blocked",
+    "not_started": "Not started",
+    "unknown": "Unknown"
+  }
+}
