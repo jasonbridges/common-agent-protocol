@@ -14,7 +14,8 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "agent-command-broker.py"
 SPEC = importlib.util.spec_from_file_location("agent_command_broker_target", SCRIPT)
-assert SPEC and SPEC.loader
+assert SPEC is not None
+assert SPEC.loader is not None
 broker = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = broker
 SPEC.loader.exec_module(broker)
