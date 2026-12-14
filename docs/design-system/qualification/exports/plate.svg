@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="650" viewBox="0 0 1000 650" role="img" aria-labelledby="plate-title plate-description">
+  <title id="plate-title">What geometry defines the synthetic two-hole mounting plate?</title>
+  <desc id="plate-description">OpenSCAD revision A top projection. Plate 60 by 36 by 3 millimetres, two 4 millimetre through-holes at 40 millimetre centre spacing. Source geometry is reproduced; no printer, material, tolerance or physical fit qualification. Drawing scale is illustrative.</desc>
+  <rect width="1000" height="650" fill="#FFFFFF" />
+  <text x="40" y="48" font-family="DejaVu Sans" font-size="28" fill="#1C2B3C" text-anchor="start" font-weight="bold">Synthetic mounting plate · revision A</text>
+  <text x="40" y="80" font-family="DejaVu Sans" font-size="19" fill="#1C2B3C" text-anchor="start" font-weight="normal">Top view · all dimensions in mm · illustrative scale</text>
+  <g transform="translate(500 320) scale(8)">
+    <path d=" M 30,-18 L -30,-18 L -30,18 L 30,18 z M -20.196,1.99036 L -20.3902,1.96156 L -20.5806,1.91388 L -20.7654,1.84775 L -20.9428,1.76384 L -21.1111,1.66293  L -21.2688,1.54602 L -21.4142,1.4142 L -21.546,1.26878 L -21.6629,1.11113 L -21.7638,0.94278 L -21.8477,0.765366  L -21.9139,0.580566 L -21.9616,0.390167 L -21.9904,0.19603 L -22,-0 L -21.9904,-0.19603 L -21.9616,-0.390167  L -21.9139,-0.580566 L -21.8477,-0.765366 L -21.7638,-0.94278 L -21.6629,-1.11113 L -21.546,-1.26878 L -21.4142,-1.4142  L -21.2688,-1.54602 L -21.1111,-1.66293 L -20.9428,-1.76384 L -20.7654,-1.84775 L -20.5806,-1.91388 L -20.3902,-1.96156  L -20.196,-1.99036 L -20,-2 L -19.804,-1.99036 L -19.6098,-1.96156 L -19.4194,-1.91388 L -19.2346,-1.84775  L -19.0572,-1.76384 L -18.8889,-1.66293 L -18.7312,-1.54602 L -18.5858,-1.4142 L -18.454,-1.26878 L -18.3371,-1.11113  L -18.2361,-0.94278 L -18.1522,-0.765366 L -18.0861,-0.580566 L -18.0384,-0.390167 L -18.0096,-0.19603 L -18,-0  L -18.0096,0.19603 L -18.0384,0.390167 L -18.0861,0.580566 L -18.1522,0.765366 L -18.2361,0.94278 L -18.3371,1.11113  L -18.454,1.26878 L -18.5858,1.4142 L -18.7312,1.54602 L -18.8889,1.66293 L -19.0572,1.76384 L -19.2346,1.84775  L -19.4194,1.91388 L -19.6098,1.96156 L -19.804,1.99036 L -20,2 z M 19.804,1.99036 L 19.6098,1.96156 L 19.4194,1.91388 L 19.2346,1.84775 L 19.0572,1.76384 L 18.8889,1.66293  L 18.7312,1.54602 L 18.5858,1.4142 L 18.454,1.26878 L 18.3371,1.11113 L 18.2361,0.94278 L 18.1522,0.765366  L 18.0861,0.580566 L 18.0384,0.390167 L 18.0096,0.19603 L 18,-0 L 18.0096,-0.19603 L 18.0384,-0.390167  L 18.0861,-0.580566 L 18.1522,-0.765366 L 18.2361,-0.94278 L 18.3371,-1.11113 L 18.454,-1.26878 L 18.5858,-1.4142  L 18.7312,-1.54602 L 18.8889,-1.66293 L 19.0572,-1.76384 L 19.2346,-1.84775 L 19.4194,-1.91388 L 19.6098,-1.96156  L 19.804,-1.99036 L 20,-2 L 20.196,-1.99036 L 20.3902,-1.96156 L 20.5806,-1.91388 L 20.7654,-1.84775  L 20.9428,-1.76384 L 21.1111,-1.66293 L 21.2688,-1.54602 L 21.4142,-1.4142 L 21.546,-1.26878 L 21.6629,-1.11113  L 21.7638,-0.94278 L 21.8477,-0.765366 L 21.9139,-0.580566 L 21.9616,-0.390167 L 21.9904,-0.19603 L 22,-0  L 21.9904,0.19603 L 21.9616,0.390167 L 21.9139,0.580566 L 21.8477,0.765366 L 21.7638,0.94278 L 21.6629,1.11113  L 21.546,1.26878 L 21.4142,1.4142 L 21.2688,1.54602 L 21.1111,1.66293 L 20.9428,1.76384 L 20.7654,1.84775  L 20.5806,1.91388 L 20.3902,1.96156 L 20.196,1.99036 L 20,2 z " fill="#E9EDF2" stroke="#516276" stroke-width="0.25" />
+  </g>
+  <line x1="260" y1="176" x2="260" y2="125" stroke="#40546D" stroke-width="2" />
+  <line x1="740" y1="176" x2="740" y2="125" stroke="#40546D" stroke-width="2" />
+  <line x1="260" y1="136" x2="740" y2="136" stroke="#40546D" stroke-width="2" />
+  <line x1="255" y1="130" x2="265" y2="142" stroke="#40546D" stroke-width="2" />
+  <line x1="735" y1="130" x2="745" y2="142" stroke="#40546D" stroke-width="2" />
+  <text x="500.0" y="124" font-family="DejaVu Sans" font-size="20" fill="#1C2B3C" text-anchor="middle" font-weight="normal">60</text>
+  <line x1="740" y1="176" x2="808" y2="176" stroke="#40546D" stroke-width="2" />
+  <line x1="740" y1="464" x2="808" y2="464" stroke="#40546D" stroke-width="2" />
+  <line x1="790" y1="176" x2="790" y2="464" stroke="#40546D" stroke-width="2" />
+  <line x1="784" y1="171" x2="796" y2="181" stroke="#40546D" stroke-width="2" />
+  <line x1="784" y1="459" x2="796" y2="469" stroke="#40546D" stroke-width="2" />
+  <text x="806" y="327" font-family="DejaVu Sans" font-size="20" fill="#1C2B3C" text-anchor="start" font-weight="normal">36</text>
+  <line x1="340" y1="300" x2="340" y2="340" stroke="#40546D" stroke-width="2" />
+  <line x1="320" y1="320" x2="360" y2="320" stroke="#40546D" stroke-width="2" />
+  <line x1="340" y1="464" x2="340" y2="520" stroke="#40546D" stroke-width="2" />
+  <line x1="660" y1="300" x2="660" y2="340" stroke="#40546D" stroke-width="2" />
+  <line x1="640" y1="320" x2="680" y2="320" stroke="#40546D" stroke-width="2" />
+  <line x1="660" y1="464" x2="660" y2="520" stroke="#40546D" stroke-width="2" />
+  <line x1="340" y1="508" x2="660" y2="508" stroke="#40546D" stroke-width="2" />
+  <line x1="335" y1="502" x2="345" y2="514" stroke="#40546D" stroke-width="2" />
+  <line x1="655" y1="502" x2="665" y2="514" stroke="#40546D" stroke-width="2" />
+  <text x="500.0" y="496" font-family="DejaVu Sans" font-size="20" fill="#1C2B3C" text-anchor="middle" font-weight="normal">40 centre spacing</text>
+  <line x1="340" y1="320" x2="220" y2="382" stroke="#40546D" stroke-width="2" />
+  <line x1="220" y1="382" x2="55" y2="382" stroke="#40546D" stroke-width="2" />
+  <text x="55" y="410" font-family="DejaVu Sans" font-size="19" fill="#1C2B3C" text-anchor="start" font-weight="normal">2 × Ø4 THRU</text>
+  <text x="40" y="562" font-family="DejaVu Sans" font-size="20" fill="#1C2B3C" text-anchor="start" font-weight="normal">Thickness: 3 mm · 64-facet holes · OpenSCAD 2021.01</text>
+  <text x="40" y="598" font-family="DejaVu Sans" font-size="18" fill="#1C2B3C" text-anchor="start" font-weight="normal">MODEL ONLY — material, tolerances and physical fit are unqualified</text>
+</svg>

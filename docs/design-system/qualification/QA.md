@@ -1,0 +1,44 @@
+# Renderer qualification and visual record
+
+- **Status:** Author qualification complete; submitted for independent review
+- **Qualification:** Real tool execution, exact byte replay, source/geometry checks and individual rendered inspection
+- **As of:** 2026-12-14 UTC
+- **Scope:** The four figures and ten artifacts in [this package](README.md)
+- **Tracking:** [CAP #10](https://github.com/jasonbridges/common-agent-protocol/issues/10), [PR #11](https://github.com/jasonbridges/common-agent-protocol/pull/11)
+
+Reviewer: **ChatGPT documentation engineering (author)**. This record is not a maintainer approval. The checked artifact identities are the hashes in [render-receipt.json](render-receipt.json) and [manifest.json](manifest.json). The [runtime lock](runtime-lock.json) identifies the immutable container actually used, reported tool versions, fonts and deterministic settings. A source change requires applicable regeneration, replay and renewed inspection; a manual-QA declaration alone does not prove those actions.
+
+## Individual rendered views
+
+Every row was opened and inspected as an individual image at both stated widths. The report's three Letter pages and the plate's one A4 landscape page were separately rasterized with PyMuPDF 1.21.1 at 1.3 × 72 dpi and inspected. The CAD print used a 250 mm-wide illustration on A4 landscape; its scale is illustrative, not 1:1.
+
+| Figure | Full width / reading width | Print view | Findings resolved and final result |
+| --- | --- | --- | --- |
+| Graphviz delivery DAG | 1007 px / 800 px | Figure 2 on report page 2 | Five nodes in four horizontal ranks. All graph edges are prerequisites; blocked source work remains labeled. Every path is orthogonal with normal east/west entry and exit. Larger type and short wrapped labels remain readable in print. Pass. |
+| Python delivery chart | 1040 px / 800 px | Figure 1 on report page 1 | Seven enumerated items: Orion 1 complete, 1 in flight, 1 blocked, 2 not started; Atlas 1 complete and 1 blocked. Denominators 5 and 2, labeled legend and visible counts. Zero unknown means the explicit inventory has no unknown item. Pass. |
+| Mermaid review sequence | 1070 px / 800 px | Not a print deliverable | Four modeled actors; five message arrows, including one leftward repair request. The pass/fail alternative is explicit. Canvas backplates prevent guard/message text from colliding with unrelated lifelines. Horizontal arrows and vertical lifelines follow sequence notation. Pass. |
+| OpenSCAD plate | 1000 px / 800 px | One A4 landscape CAD page | Projection geometry is retained. Ø4 callout moved to the open left side after inspection found a collision with the height dimension. Width 60, height 36, thickness 3, two holes and 40 mm centre spacing agree with source. Revision, units and model-only state are visible. Pass. |
+
+Chromium 156.0.8078.149 produced eight individual SVG screenshots. [inspect.cjs](inspect.cjs) recorded 96 text-bound observations with zero clipping observations after the final repairs. Bounds checks support the visual review; they do not detect all overlap, semantics or contrast issues. Shared light/dark token contrast checks pass; these particular exports use the light theme.
+
+The final report has three populated pages with 153, 202 and 226 extracted words. Metadata fields have explicit spacing, short status chips remain intact, project evidence rows remain readable, and the source-versus-live distinction is retained. The CAD PDF has one page with 44 extracted words. The PDF geometry checker found no text outside page bounds. No heading-only page, label collision or clipped text remains in the inspected fixtures.
+
+## Replay and defects found
+
+Two separate empty output directories were rendered in separate rootless containers with no network, read-only source/root filesystem, dropped capabilities and writable output/temporary mounts. All ten artifacts matched exactly: four SVGs, one STL, two PDFs, two HTML intermediates and one DOT intermediate. The v1 shared checker additionally compares the seven registered export files; the complete receipt covers the other three outputs.
+
+The first real report run exposed a heading-only page because a whole project panel could not fit on one page. The final renderer permits safe panel breaks and starts the project section after the executive overview. PDF rendering also exposed unsupported flex-gap spacing in the pinned print engine; explicit margins fix metadata and KPI separation. The initial independent PDF replay differed only in embedded subset-font timestamps. The final pipeline fixes `SOURCE_DATE_EPOCH` to the source snapshot and reproduces the entire PDF bytes. No content, hash or replay requirement was waived.
+
+Raw Mermaid CSS and marker definitions fail the strict publication subset. The bounded adapter expands their actual computed presentation and arrow geometry; it does not loosen the shared checker. It rejects unsupported notation, changed marker reference points, active/external resources and visible effects. OpenSCAD's public DTD and generic styling are normalized by a separate, fixed-profile adapter while its path data is retained. Unsupported CAD declarations, dimensions, extents and attributes fail.
+
+The actual OpenSCAD STL contains **532 nondegenerate triangles**, is closed and consistently oriented, has bounds **(-30, -18, -1.5) to (30, 18, 1.5) mm**, and has volume **6404.722705 mm³**. That agrees with two 64-sided Ø4 through-holes in the source model. Bounds/manifold/volume do not independently identify every geometric feature in arbitrary replacements; the source hashes and exact replay are part of this qualification. No material, tolerance, manufacturing, slicer, mechanical load or physical-fit claim is made.
+
+## Publication boundary
+
+The static checker remains unchanged from the original candidate: SHA-256 `9161a5c00f2cc8cfcd5665752f9b604190eb9f5653c7d562b7897914793b1174`. The token file remains SHA-256 `e262908ccb40f8e7cf108a150670dd49405e800e3ebe2d75cd3f38b1c1ba298e`. The actual [Periscope consumer example](consumer-example.md) separately records main-tree provenance and preserved output comparisons. It does not turn these synthetic renderer fixtures into hardware evidence or adopt this unreviewed CAP candidate.
+
+## Regression and repository checks
+
+The complete CAP suite executed inside the qualified offline image: **109 tests passed, zero skipped**. The newly exercised boundaries include actual Graphviz segment/port geometry, version mismatch before output creation, unique IDs across multiple embedded figures, real PDF byte reproduction under different caller epochs, absence of heading-only pages, real Mermaid arrow preservation and rejection profiles, CAD projection retention and invalid-input rejection, runtime mismatch before writes, and the real four-figure package manifest. The original manifest/parser/token tests remain in the suite.
+
+Python checks ran with explicit repository-independent configuration: `ruff check --isolated --select E4,E7,E9,F,I` and `ruff format --isolated --check` over the five changed Python implementation/test files. Both JavaScript adapters passed `node --check`; `git diff --check` passed. The all-CAP Markdown link test includes the new qualification pages. No hosted Actions run is claimed; this repository has no workflow configured for this candidate.

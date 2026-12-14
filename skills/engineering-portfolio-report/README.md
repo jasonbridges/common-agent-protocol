@@ -27,3 +27,7 @@ A consuming repository may configure a recurring report at its owner's chosen lo
 Published report artifacts may be staged under `docs/reports/engineering/YYYY-MM-DD-...` only by a separately authorized issue-scoped writer. Live status reports are not architecture decisions. The consuming repository must claim and validate its own publication paths.
 
 Source provenance: adapted from the homelab-infra reporting skill at [dbeb1638](https://github.com/jasonbridges/homelab-infra/tree/dbeb1638cdae2bf0b9da670480a34af4408b7683/.github/skills/engineering-portfolio-report). See the [shared design system](../../docs/design-system/README.md) for semantic colors and [modeling playbook](../../docs/design-system/modeling.md) for normative visual QA. The reporting layout and source snapshot validation remain separately tested.
+
+## Qualified rendering example
+
+The shared [real-renderer fixture](../../docs/design-system/qualification/README.md) records Graphviz 2.43.0, three inspected Letter report pages, accessible standalone chart/DAG exports, all-output byte replay and the print-engine/runtime pins. `--chart-output PATH.svg` exports the same chart embedded in HTML for manifest validation. During PDF generation the renderer sets the subset-font epoch from the snapshot's timezone-aware `as_of`, then restores the caller's environment; identical source/runtime inputs therefore avoid wall-clock font timestamps. This fixture does not qualify arbitrary report content: rerender and inspect each report as the skill requires.

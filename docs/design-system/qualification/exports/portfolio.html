@@ -1,0 +1,200 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Synthetic Engineering Portfolio Review - 2026-11-11</title><style>
+@page { size:Letter; margin:0.57in 0.59in; @bottom-right{content:counter(page);font:9pt DejaVu Sans;color:#475569;} }
+*{ box-sizing:border-box; }
+html{background:#FFFFFF;color:#1C2B3C;}
+body{font:10.4pt/1.46 DejaVu Sans,Arial,sans-serif;margin:0;hyphens:none;word-break:normal;overflow-wrap:normal;}
+h1{font-size:25pt;line-height:1.12;margin:8px 0 9px;}
+h2{font-size:16.5pt;line-height:1.25;margin:17px 0 8px;break-after:avoid;}
+h3{font-size:12pt;margin:13px 0 6px;break-after:avoid;}
+a{color:#1558B0;text-decoration:none;}
+header{background:#F8FAFC;border:1px solid #CBD5E1;border-radius:12px;padding:17px 20px;}
+.kicker{text-transform:uppercase;letter-spacing:.10em;color:#193E78;font-weight:bold;font-size:9pt;}
+.meta{display:block;color:#475569;font-size:9pt;}
+.meta > div{display:inline-block;margin-right:18px;margin-bottom:4px;}
+.meta b{color:#1C2B3C;}
+.evidence{border-top:1px solid #CBD5E1;padding-top:8px;margin-top:9px;color:#475569;font-size:9pt;}
+.panel{border:1px solid #CBD5E1;border-radius:10px;padding:12px 14px;margin:10px 0;background:white;break-inside:auto;}
+.kpis{display:flex;}
+.kpi:not(:last-child){margin-right:8px;}
+.kpi{flex:1;min-width:0;padding:12px;border:1px solid #CBD5E1;border-radius:10px;}
+.kpi .value{font-size:24pt;font-weight:800;line-height:1.1;}
+.kpi .label{font-size:9pt;color:#475569;}
+.chip{display:inline-block;white-space:nowrap;word-break:keep-all;overflow-wrap:normal;hyphens:none;border-radius:999px;padding:3px 9px;font-size:9pt;font-weight:bold;line-height:1.15;}
+.chip-complete{background:#DDF4EA;color:#15523E;}
+.chip-in_flight{background:#E4EEFF;color:#193E78;}
+.chip-blocked{background:#FFF1D2;color:#775000;}
+.chip-not_started{background:#E9EDF2;color:#354659;}
+.chip-unknown{background:#F1F5F9;color:#475569;}
+.figure{border:1px solid #CBD5E1;border-radius:10px;padding:12px;margin:10px 0;break-inside:avoid;}
+.figure svg{width:100%;height:auto;display:block;}
+.caption{color:#475569;font-size:9pt;margin-top:7px;}
+table{width:100%;border-collapse:collapse;font-size:9.4pt;}
+th,td{text-align:left;vertical-align:top;padding:7px 8px;border-top:1px solid #CBD5E1;}
+th{color:#475569;font-size:8.7pt;text-transform:uppercase;letter-spacing:.02em;}
+tr{break-inside:avoid;}
+footer{border-top:1px solid #CBD5E1;margin-top:17px;padding-top:8px;color:#475569;font-size:8.5pt;}
+@media print{.projects-heading{break-before:page;}}
+@media screen and (max-width:750px){body{padding:10px;}.kpis{flex-wrap:wrap;}.kpi{min-width:40%;}table{font-size:8.7pt;}.figure{overflow-x:auto;}.figure svg{min-width:610px;}}
+</style></head><body>
+<header>
+<div class="kicker">Weekly engineering portfolio</div>
+<h1>Synthetic Engineering Portfolio Review</h1>
+<p>Illustrative only. These projects and results are invented test fixtures, not production evidence.</p>
+<div class="meta"><div><b>Repository:</b> example/repo</div><div><b>Window:</b> 2026-11-04 to 2026-11-11</div><div><b>As of:</b> 2026-11-11T10:00:00-08:00</div><div><b>Audience:</b> Engineering director</div></div>
+<div class="evidence"><b>Scope selection:</b> Two imaginary programs; the first has independent prerequisite branches that join before a live-stage pilot. Source-only evidence never implies live deployment.</div></header>
+<h2>Executive dashboard</h2><div class="kpis">
+<div class="kpi"><span class="chip chip-complete">Complete</span><div class="value">2</div><div class="label">of 7 tracked work items</div></div>
+<div class="kpi"><span class="chip chip-in_flight">In flight</span><div class="value">1</div><div class="label">of 7 tracked work items</div></div>
+<div class="kpi"><span class="chip chip-blocked">Blocked</span><div class="value">2</div><div class="label">of 7 tracked work items</div></div>
+<div class="kpi"><span class="chip chip-not_started">Not started</span><div class="value">2</div><div class="label">of 7 tracked work items</div></div>
+<div class="kpi"><span class="chip chip-unknown">Unknown</span><div class="value">0</div><div class="label">of 7 tracked work items</div></div>
+</div>
+<div class="figure"><b>Figure 1. Project delivery status</b><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 230" role="img" aria-labelledby="status-chart-title status-chart-desc">
+<title id="status-chart-title">Portfolio work item delivery status by project</title>
+<desc id="status-chart-desc">Counts of complete, in-flight, blocked, not-started and unknown items by major project. Counts and denominators are printed alongside every bar.</desc>
+<rect width="1040" height="230" fill="#FFFFFF"/>
+<rect x="260" y="25" width="15" height="15" fill="#15523E"/>
+<text x="282" y="38" font-size="17" fill="#1C2B3C" font-family="DejaVu Sans">Complete</text>
+<rect x="416" y="25" width="15" height="15" fill="#193E78"/>
+<text x="438" y="38" font-size="17" fill="#1C2B3C" font-family="DejaVu Sans">In flight</text>
+<rect x="572" y="25" width="15" height="15" fill="#775000"/>
+<text x="594" y="38" font-size="17" fill="#1C2B3C" font-family="DejaVu Sans">Blocked</text>
+<rect x="728" y="25" width="15" height="15" fill="#354659"/>
+<text x="750" y="38" font-size="17" fill="#1C2B3C" font-family="DejaVu Sans">Not started</text>
+<rect x="884" y="25" width="15" height="15" fill="#475569"/>
+<text x="906" y="38" font-size="17" fill="#1C2B3C" font-family="DejaVu Sans">Unknown</text>
+<text x="12" y="104" font-size="19" fill="#1C2B3C" font-weight="bold" font-family="DejaVu Sans">Project Orion</text>
+<rect x="260.0" y="85" width="132.0" height="32" fill="#15523E"/>
+<text x="326.0" y="107" text-anchor="middle" font-size="16" fill="#FFFFFF" font-weight="bold" font-family="DejaVu Sans">1</text>
+<rect x="392.0" y="85" width="132.0" height="32" fill="#193E78"/>
+<text x="458.0" y="107" text-anchor="middle" font-size="16" fill="#FFFFFF" font-weight="bold" font-family="DejaVu Sans">1</text>
+<rect x="524.0" y="85" width="132.0" height="32" fill="#775000"/>
+<text x="590.0" y="107" text-anchor="middle" font-size="16" fill="#FFFFFF" font-weight="bold" font-family="DejaVu Sans">1</text>
+<rect x="656.0" y="85" width="264.0" height="32" fill="#354659"/>
+<text x="788.0" y="107" text-anchor="middle" font-size="16" fill="#FFFFFF" font-weight="bold" font-family="DejaVu Sans">2</text>
+<text x="945" y="106" font-size="16" fill="#475569" font-family="DejaVu Sans">5 items</text>
+<text x="12" y="164" font-size="19" fill="#1C2B3C" font-weight="bold" font-family="DejaVu Sans">Project Atlas</text>
+<rect x="260.0" y="145" width="330.0" height="32" fill="#15523E"/>
+<text x="425.0" y="167" text-anchor="middle" font-size="16" fill="#FFFFFF" font-weight="bold" font-family="DejaVu Sans">1</text>
+<rect x="590.0" y="145" width="330.0" height="32" fill="#775000"/>
+<text x="755.0" y="167" text-anchor="middle" font-size="16" fill="#FFFFFF" font-weight="bold" font-family="DejaVu Sans">1</text>
+<text x="945" y="166" font-size="16" fill="#475569" font-family="DejaVu Sans">2 items</text>
+</svg><p class="caption">Raw item counts with explicit denominators; status is the stated stage, not an estimate of effort-weighted completion.</p></div>
+<h2>Weekly delta</h2>
+<p>No comparable prior snapshot is available. Changes from last week cannot be calculated.</p>
+<h2 class="projects-heading">Major projects and milestones</h2>
+<section class="panel"><h3>Project Orion · M-Example · P0</h3>
+<p>Synthetic platform design and secure execution work.</p>
+<p><b>Status:</b> Complete: <b>1</b>, In flight: <b>1</b>, Blocked: <b>1</b>, Not started: <b>2</b>, Unknown: <b>0</b> · <b>5 total</b></p>
+<table><thead><tr><th>Deliverable</th><th>Status / qualification</th><th>Verified evidence / next gate</th></tr></thead><tbody>
+<tr><td>Architecture accepted</td><td><span class="chip chip-complete">Complete</span><div class="caption">Stage: design | Evidence: accepted</div></td><td>Illustrative design is marked accepted. Keep operational qualification separate. <b>Observed:</b> 2026-11-11T09:00:00-08:00 <a href="https://example.invalid/issue/design">Source</a></td></tr>
+<tr><td>Gateway model</td><td><span class="chip chip-in_flight">In flight</span><div class="caption">Stage: source | Evidence: source only</div></td><td>Synthetic source tests reported green. Obtain a separate exact-head review. <b>Observed:</b> 2026-11-11T09:30:00-08:00 <a href="https://example.invalid/pr/gateway">Source</a></td></tr>
+<tr><td>Pilot qualification</td><td><span class="chip chip-not_started">Not started</span><div class="caption">Stage: live | Evidence: unverified</div></td><td>No live qualification has been performed. Run a disposable sandbox pilot. <b>Observed:</b> 2026-11-11T09:50:00-08:00 <a href="https://example.invalid/issue/live">Source</a></td></tr>
+<tr><td>Isolation model</td><td><span class="chip chip-blocked">Blocked</span><div class="caption">Stage: source | Evidence: unverified</div></td><td>Synthetic fixture state only. Inspect the enumerated gate before advancing. <b>Blocker:</b> Synthetic isolation policy is unresolved. <b>Observed:</b> 2026-11-11T09:30:00-08:00 <a href="https://example.invalid/issue/isolation">Source</a></td></tr>
+<tr><td>Integration review</td><td><span class="chip chip-not_started">Not started</span><div class="caption">Stage: source | Evidence: unverified</div></td><td>Synthetic fixture state only. Inspect the enumerated gate before advancing. <b>Observed:</b> 2026-11-11T09:30:00-08:00 <a href="https://example.invalid/issue/gate">Source</a></td></tr>
+</tbody></table>
+<div class="figure"><b>Figure 2. Delivery dependencies — Project Orion</b>
+
+<!-- Generated by graphviz version 2.43.0 (0)
+ -->
+<!-- Title: dependencies Pages: 1 -->
+<svg role="img" aria-labelledby="project-orion-title project-orion-description" width="755pt" height="199pt"
+ viewBox="0.00 0.00 755.20 199.20" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<title id="project-orion-title">What must precede delivery?</title><desc id="project-orion-description">Dependency graph for Project Orion; arrows are delivery prerequisites, not authorization</desc>
+<g id="project-orion-graph0" class="graph" transform="scale(1 1) rotate(0) translate(21.6 177.6)">
+<title>dependencies</title>
+<polygon fill="#ffffff" stroke="transparent" points="-21.6,21.6 -21.6,-177.6 733.6,-177.6 733.6,21.6 -21.6,21.6"/>
+<!-- design&#45;&gt;gateway -->
+<g id="project-orion-edge1" class="edge">
+<title>design:e&#45;&gt;gateway:w</title>
+<path fill="none" stroke="#64748b" stroke-width="1.7" d="M134,-106.25C134,-106.25 158.5,-106.25 158.5,-106.25"/>
+<polygon fill="#64748b" stroke="#64748b" stroke-width="1.7" points="158.5,-108.88 166,-106.25 158.5,-103.63 158.5,-108.88"/>
+</g>
+<!-- design&#45;&gt;isolation -->
+<g id="project-orion-edge2" class="edge">
+<title>design:e&#45;&gt;isolation:w</title>
+<path fill="none" stroke="#64748b" stroke-width="1.7" d="M134,-49.75C134,-49.75 160.5,-49.75 160.5,-49.75"/>
+<polygon fill="#64748b" stroke="#64748b" stroke-width="1.7" points="160.5,-52.38 168,-49.75 160.5,-47.13 160.5,-52.38"/>
+</g>
+<!-- gate&#45;&gt;live -->
+<g id="project-orion-edge5" class="edge">
+<title>gate:e&#45;&gt;live:w</title>
+<path fill="none" stroke="#64748b" stroke-width="1.7" d="M546.5,-78C546.5,-78 571,-78 571,-78"/>
+<polygon fill="#64748b" stroke="#64748b" stroke-width="1.7" points="571,-80.63 578.5,-78 571,-75.38 571,-80.63"/>
+</g>
+<!-- gateway&#45;&gt;gate -->
+<g id="project-orion-edge3" class="edge">
+<title>gateway:e&#45;&gt;gate:w</title>
+<path fill="none" stroke="#64748b" stroke-width="1.7" d="M330,-101.5C330,-101.5 355,-101.5 355,-101.5"/>
+<polygon fill="#64748b" stroke="#64748b" stroke-width="1.7" points="355,-104.13 362.5,-101.5 355,-98.88 355,-104.13"/>
+</g>
+<!-- isolation&#45;&gt;gate -->
+<g id="project-orion-edge4" class="edge">
+<title>isolation:e&#45;&gt;gate:w</title>
+<path fill="none" stroke="#64748b" stroke-width="1.7" d="M328,-54.5C328,-54.5 355,-54.5 355,-54.5"/>
+<polygon fill="#64748b" stroke="#64748b" stroke-width="1.7" points="355,-57.13 362.5,-54.5 355,-51.88 355,-57.13"/>
+</g>
+<!-- design -->
+<g id="project-orion-node1" class="node">
+<title>design</title>
+<path fill="#ddf4ea" stroke="#15523e" stroke-width="1.5" d="M122,-118.5C122,-118.5 12,-118.5 12,-118.5 6,-118.5 0,-112.5 0,-106.5 0,-106.5 0,-49.5 0,-49.5 0,-43.5 6,-37.5 12,-37.5 12,-37.5 122,-37.5 122,-37.5 128,-37.5 134,-43.5 134,-49.5 134,-49.5 134,-106.5 134,-106.5 134,-112.5 128,-118.5 122,-118.5"/>
+<text text-anchor="middle" x="67" y="-92.9" font-family="DejaVu Sans" font-size="17.00" fill="#1c2b3c">Architecture</text>
+<text text-anchor="middle" x="67" y="-73.9" font-family="DejaVu Sans" font-size="17.00" fill="#1c2b3c">accepted</text>
+<text text-anchor="middle" x="67" y="-54.9" font-family="DejaVu Sans" font-size="17.00" fill="#1c2b3c">Complete</text>
+</g>
+<!-- gate -->
+<g id="project-orion-node2" class="node">
+<title>gate</title>
+<path fill="#e9edf2" stroke="#354659" stroke-width="1.5" d="M535,-109C535,-109 374,-109 374,-109 368,-109 362,-103 362,-97 362,-97 362,-59 362,-59 362,-53 368,-47 374,-47 374,-47 535,-47 535,-47 541,-47 547,-53 547,-59 547,-59 547,-97 547,-97 547,-103 541,-109 535,-109"/>
+<text text-anchor="middle" x="454.5" y="-83.4" font-family="DejaVu Sans" font-size="17.00" fill="#1c2b3c">Integration review</text>
+<text text-anchor="middle" x="454.5" y="-64.4" font-family="DejaVu Sans" font-size="17.00" fill="#1c2b3c">Not started</text>
+</g>
+<!-- gateway -->
+<g id="project-orion-node3" class="node">
+<title>gateway</title>
+<path fill="#e4eeff" stroke="#193e78" stroke-width="1.5" d="M318,-156C318,-156 178,-156 178,-156 172,-156 166,-150 166,-144 166,-144 166,-106 166,-106 166,-100 172,-94 178,-94 178,-94 318,-94 318,-94 324,-94 330,-100 330,-106 330,-106 330,-144 330,-144 330,-150 324,-156 318,-156"/>
+<text text-anchor="middle" x="248" y="-130.4" font-family="DejaVu Sans" font-size="17.00" fill="#1c2b3c">Gateway model</text>
+<text text-anchor="middle" x="248" y="-111.4" font-family="DejaVu Sans" font-size="17.00" fill="#1c2b3c">In flight</text>
+</g>
+<!-- isolation -->
+<g id="project-orion-node4" class="node">
+<title>isolation</title>
+<path fill="#fff1d2" stroke="#775000" stroke-width="1.5" d="M316,-62C316,-62 180,-62 180,-62 174,-62 168,-56 168,-50 168,-50 168,-12 168,-12 168,-6 174,0 180,0 180,0 316,0 316,0 322,0 328,-6 328,-12 328,-12 328,-50 328,-50 328,-56 322,-62 316,-62"/>
+<text text-anchor="middle" x="248" y="-36.4" font-family="DejaVu Sans" font-size="17.00" fill="#1c2b3c">Isolation model</text>
+<text text-anchor="middle" x="248" y="-17.4" font-family="DejaVu Sans" font-size="17.00" fill="#1c2b3c">Blocked</text>
+</g>
+<!-- live -->
+<g id="project-orion-node5" class="node">
+<title>live</title>
+<path fill="#e9edf2" stroke="#354659" stroke-width="1.5" d="M700,-118.5C700,-118.5 591,-118.5 591,-118.5 585,-118.5 579,-112.5 579,-106.5 579,-106.5 579,-49.5 579,-49.5 579,-43.5 585,-37.5 591,-37.5 591,-37.5 700,-37.5 700,-37.5 706,-37.5 712,-43.5 712,-49.5 712,-49.5 712,-106.5 712,-106.5 712,-112.5 706,-118.5 700,-118.5"/>
+<text text-anchor="middle" x="645.5" y="-92.9" font-family="DejaVu Sans" font-size="17.00" fill="#1c2b3c">Pilot</text>
+<text text-anchor="middle" x="645.5" y="-73.9" font-family="DejaVu Sans" font-size="17.00" fill="#1c2b3c">qualification</text>
+<text text-anchor="middle" x="645.5" y="-54.9" font-family="DejaVu Sans" font-size="17.00" fill="#1c2b3c">Not started</text>
+</g>
+</g>
+</svg>
+<p class="caption">Arrows are delivery prerequisites, not authorization or proof of operational readiness. Source-controlled DOT and generated SVG accompany this report.</p></div>
+<p><b>Decision requested:</b> Use the synthetic gate model only for fixture testing.</p>
+<p><b>Observed measurements:</b> Cold unit test: <b>525 seconds</b> (n=5; observed 2026-11-10T11:00:00-08:00; <a href="https://example.invalid/run/525">source</a>)</p>
+<p><b>Recorded delivery dependencies:</b> design → gateway, design → isolation, gateway → gate, isolation → gate, gate → live (not runtime authorization arrows).</p>
+<ul>
+<li><b>Risk:</b> No qualified sandbox. <b>Mitigation:</b> Prove execution in a disposable isolated VM (<a href="https://example.invalid/issue/live">source</a>)</li>
+</ul>
+</section>
+<section class="panel"><h3>Project Atlas · M-Example · P1</h3>
+<p>Synthetic caching and workflow modernization.</p>
+<p><b>Status:</b> Complete: <b>1</b>, In flight: <b>0</b>, Blocked: <b>1</b>, Not started: <b>0</b>, Unknown: <b>0</b> · <b>2 total</b></p>
+<table><thead><tr><th>Deliverable</th><th>Status / qualification</th><th>Verified evidence / next gate</th></tr></thead><tbody>
+<tr><td>Merged source foundation</td><td><span class="chip chip-complete">Complete</span><div class="caption">Stage: source | Evidence: merged</div></td><td>Source artifact is synthetically merged. Validate it in the target runtime. <b>Observed:</b> 2026-11-11T09:20:00-08:00 <a href="https://example.invalid/pr/foundation">Source</a></td></tr>
+<tr><td>Trusted cache staging</td><td><span class="chip chip-blocked">Blocked</span><div class="caption">Stage: source | Evidence: source only</div></td><td>A mock review requested changes. Repair the issue lifecycle metadata. <b>Blocker:</b> Synthetic validator conflict <b>Observed:</b> 2026-11-11T09:45:00-08:00 <a href="https://example.invalid/pr/cache">Source</a></td></tr>
+</tbody></table>
+<p><b>Decision requested:</b> Resolve the imaginary metadata-policy conflict.</p>
+</section>
+<h2>Evidence-backed highlights</h2><ul>
+<li><b>Illustrative foundation:</b> One fictional source foundation is recorded as merged. (<a href="https://example.invalid/pr/foundation">source</a>)</li>
+</ul>
+<h2>Director decisions and next actions</h2><table><thead><tr><th>Question</th><th>Recommendation</th><th>Owner</th><th>Reference</th></tr></thead><tbody>
+<tr><td>What should advance first?</td><td>Complete isolated verification before claiming deployment.</td><td>Example lead</td><td><a href="https://example.invalid/issue/live">source</a></td></tr>
+</tbody></table>
+<footer>Point-in-time evidence. Status colors describe delivery, not access/trust. Charts count explicitly enumerated work items; no live qualification, formal reviewer approval or throughput improvement is inferred from source preparation. Figures and security-sensitive diagrams require manual rendered QA before sending.</footer></body></html>

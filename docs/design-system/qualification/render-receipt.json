@@ -1,0 +1,30 @@
+{
+  "mesh": {
+    "maximum_mm": [
+      30.0,
+      18.0,
+      1.5
+    ],
+    "minimum_mm": [
+      -30.0,
+      -18.0,
+      -1.5
+    ],
+    "physical_fit": "unqualified",
+    "triangles": 532,
+    "volume_mm3": 6404.722705
+  },
+  "outputs": {
+    "docs/design-system/qualification/exports/plate.html": "a5aa68477d4e9e718aa1d457fb32be1bf42f9d0150d42834b641cdc8aa4cb116",
+    "docs/design-system/qualification/exports/plate.pdf": "273fc2189a809e1e3fd2580391e6e9dc591950e77d2013407676f2cd9a0284d9",
+    "docs/design-system/qualification/exports/plate.stl": "d639f0792a8870b62a8e151bc398959fef5f18deaac9bf0a1e9a75d2c8a427ee",
+    "docs/design-system/qualification/exports/plate.svg": "012b7a26e58ccce0985904dab07d93dbeed23c94b66c91608abe3a94d08d35ef",
+    "docs/design-system/qualification/exports/portfolio.html": "450220da3a35d5232387bfe9756ba38bdaab6b05425b2972946414d6d054aa72",
+    "docs/design-system/qualification/exports/portfolio.pdf": "05ddd9e566f4a1801be62261be71b4828fc0ecb89363ad1a5adf3d4652e0160d",
+    "docs/design-system/qualification/exports/portfolio/project-orion-dependencies.dot": "e6ba6f66677918b749fcbf5f929accbb2b6d55ce4c139f3a6d2840367d87af7b",
+    "docs/design-system/qualification/exports/portfolio/project-orion-dependencies.svg": "b2ba3dae22ad699cce588af2c9bd686766b500e376be95ac510a0d286a95fea3",
+    "docs/design-system/qualification/exports/review-sequence.svg": "644bc29668d0d34ebc5a55fa25c8db6f3513419bdf844137c9ebcf970185a3b4",
+    "docs/design-system/qualification/exports/status-chart.svg": "7c0d7253ee297c267df177d1e3471757eba1741f47948302ebe93854298e6198"
+  },
+  "qualified_image_reference": "sha256:0b3ceaef84672f7c35c3210d49240f1422ff3dd70fec3294d039b35479176eb9"
+}

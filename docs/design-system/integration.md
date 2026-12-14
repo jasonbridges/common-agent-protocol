@@ -24,3 +24,9 @@ A service/infrastructure consumer would instead map its deployed-state and recov
 ### Closeout
 
 Re-inventory the actual merged tree, including new files since baseline; reconcile coverage and every exception. Require full-width/800px visual QA receipts, pinned replay, and source/evidence traceability for all migrated figures. Remove temporary exemptions after remediation. Publish a dated closeout with actual exact-head results and remaining limits. Keep historical snapshots immutable.
+
+## Qualified reference package
+
+The [real-renderer package](qualification/README.md) exercises pinned Graphviz, Mermaid CLI and OpenSCAD exports against the unchanged strict checker, with exact replay and individual full-width/800px/print QA. Its fixtures and bounded normalization profiles demonstrate source/export closure; they are not a guarantee that every notation or arbitrary CAD input is supported.
+
+The [actual Periscope consumer receipt](qualification/consumer-example.md) validates four packages in immutable main `7ae6fbc777d9bf9cda3deb853b6f67d019b5a90d`, including 45 documents and comparison of 57 SVG/19 STL outputs with existing independent replay mirrors. The recorded consumer gitlink remains `a16633b808faec2d33c1b41e031d716b30b0ba42`. Candidate-checker compatibility, reviewed CAP adoption, stricter consumer coverage, hosted CI and physical qualification are separate gates. Do not advance a consumer pin based only on this receipt.

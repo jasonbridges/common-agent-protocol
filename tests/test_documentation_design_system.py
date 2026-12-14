@@ -6,6 +6,8 @@ import copy
 import importlib.util
 import json
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -276,6 +278,217 @@ class DocumentationTests(unittest.TestCase):
         p.write_text(json.dumps(tokens))
         with self.assertRaisesRegex(verify.ValidationError, "text contrast"):
             verify.check_tokens(p)
+
+
+class QualificationAdapterTests(unittest.TestCase):
+    """Exercise actual adapter boundaries, not renderer-name declarations."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.package = CAP / "docs/design-system/qualification"
+
+    def run_adapter(self, argv):
+        return subprocess.run(
+            argv, cwd=CAP, capture_output=True, text=True, timeout=60, check=False
+        )
+
+    def cad_source(self):
+        from xml.etree import ElementTree as ET
+
+        geometry = (
+            ET.parse(self.package / "exports/plate.svg")
+            .find(".//{http://www.w3.org/2000/svg}path")
+            .get("d")
+        )
+        root = ET.Element(
+            "{http://www.w3.org/2000/svg}svg",
+            {
+                "width": "60mm",
+                "height": "36mm",
+                "viewBox": "-30 -18 60 36",
+                "version": "1.1",
+            },
+        )
+        ET.SubElement(root, "{http://www.w3.org/2000/svg}title").text = "OpenSCAD Model"
+        ET.SubElement(
+            root,
+            "{http://www.w3.org/2000/svg}path",
+            {
+                "d": geometry,
+                "fill": "lightgray",
+                "stroke": "black",
+                "stroke-width": "0.5",
+            },
+        )
+        return ET.tostring(root, encoding="unicode"), geometry
+
+    def normalize_cad(self, source, parameters=None):
+        raw = self.root / "input.svg"
+        raw.write_text(source)
+        params = self.root / "plate.json"
+        params.write_text(
+            json.dumps(
+                parameters
+                or json.loads((self.package / "fixtures/plate.json").read_text())
+            )
+        )
+        result = self.run_adapter(
+            [
+                sys.executable,
+                str(self.package / "normalize_cad.py"),
+                str(raw),
+                str(params),
+                str(verify.TOKENS),
+                str(self.root / "output.svg"),
+            ]
+        )
+        return result
+
+    def test_cad_preserves_actual_projection_and_accessible_preview(self):
+        from xml.etree import ElementTree as ET
+
+        raw, geometry = self.cad_source()
+        result = self.normalize_cad(raw)
+        self.assertEqual(0, result.returncode, result.stderr)
+        output = self.root / "output.svg"
+        verify.check_svg(output)
+        self.assertEqual(
+            geometry,
+            ET.parse(output).find(".//{http://www.w3.org/2000/svg}path").get("d"),
+        )
+        self.assertIn("physical fit", output.read_text())
+
+    def test_cad_rejects_unqualified_extent_and_dimension(self):
+        raw, _ = self.cad_source()
+        result = self.normalize_cad(raw.replace('width="60mm"', 'width="61mm"'))
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("projection extent", result.stderr)
+        self.assertFalse((self.root / "output.svg").exists())
+        params = json.loads((self.package / "fixtures/plate.json").read_text())
+        params["hole_diameter"] = 6
+        result = self.normalize_cad(raw, params)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("unqualified plate dimensions", result.stderr)
+
+    def test_cad_rejects_unsupported_declarations_and_attributes(self):
+        raw, _ = self.cad_source()
+        for changed in [
+            '<!DOCTYPE svg [<!ENTITY test "fixture">]>' + raw,
+            raw.replace('stroke="black"', 'stroke="black" onclick="fixture()"'),
+        ]:
+            with self.subTest(changed=changed[:80]):
+                result = self.normalize_cad(changed)
+                self.assertNotEqual(0, result.returncode)
+                self.assertFalse((self.root / "output.svg").exists())
+
+    @unittest.skipUnless(
+        shutil.which("mmdc"), "requires the locked real Mermaid runtime"
+    )
+    def test_real_mermaid_normalization_and_rejection_profiles(self):
+        from xml.etree import ElementTree as ET
+
+        raw_path = self.root / "mermaid.svg"
+        result = self.run_adapter(
+            [
+                "mmdc",
+                "-q",
+                "-p",
+                str(self.package / "puppeteer.json"),
+                "-c",
+                str(self.package / "mermaid.json"),
+                "-i",
+                str(self.package / "fixtures/review-sequence.mmd"),
+                "-o",
+                str(raw_path),
+            ]
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        original = raw_path.read_text()
+        output = self.root / "output.svg"
+        args = [
+            "node",
+            str(self.package / "normalize_mermaid.cjs"),
+            str(raw_path),
+            str(output),
+        ]
+        result = self.run_adapter(args)
+        self.assertEqual(0, result.returncode, result.stderr)
+        verify.check_svg(output)
+        tree = ET.parse(output)
+        # The real sequence has five messages; normalization must preserve
+        # each explicit arrowhead, including the leftward repair request.
+        arrows = [
+            n
+            for n in tree.iter()
+            if n.tag.endswith("g") and "rotate(" in n.get("transform", "")
+        ]
+        self.assertEqual(5, len(arrows))
+        self.assertEqual(1, sum("rotate(180)" in n.get("transform") for n in arrows))
+        self.assertIn("Request independent review", output.read_text())
+        self.assertNotIn("marker-end", output.read_text())
+        self.assertNotIn("<style", output.read_text())
+        for bad, needle in [
+            (
+                original.replace(
+                    'aria-roledescription="sequence"',
+                    'aria-roledescription="flowchart-v2"',
+                ),
+                "sequence profile",
+            ),
+            (original.replace('refX="7.9"', 'refX="8"', 1), "marker reference point"),
+            (
+                original.replace("</svg>", "<script>fixture</script></svg>"),
+                "active content",
+            ),
+            (
+                original.replace(
+                    "</svg>",
+                    '<style>@import "https://example.invalid/style.css";</style></svg>',
+                ),
+                "external CSS",
+            ),
+            (
+                original.replace(
+                    "</svg>",
+                    "<style>#my-svg .messageText{filter:blur(2px)!important}</style></svg>",
+                ),
+                "visible effect",
+            ),
+        ]:
+            with self.subTest(needle=needle):
+                output.unlink(missing_ok=True)
+                raw_path.write_text(bad)
+                result = self.run_adapter(args)
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn(needle, result.stderr)
+                self.assertFalse(output.exists())
+
+    @unittest.skipUnless(
+        shutil.which("mmdc") and shutil.which("openscad"),
+        "requires the locked qualification runtime",
+    )
+    def test_runtime_mismatch_stops_before_writing_outputs(self):
+        package = self.root / "source/docs/design-system/qualification"
+        package.mkdir(parents=True)
+        shutil.copy(self.package / "render.py", package / "render.py")
+        lock = json.loads((self.package / "runtime-lock.json").read_text())
+        lock["runtime"]["versions"]["graphviz"] = "unqualified version"
+        (package / "runtime-lock.json").write_text(json.dumps(lock))
+        output = self.root / "replay"
+        result = self.run_adapter(
+            [sys.executable, str(package / "render.py"), "--output-root", str(output)]
+        )
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("runtime differs", result.stderr)
+        self.assertFalse(output.exists())
+
+    def test_qualified_package_passes_real_checker(self):
+        self.assertEqual(
+            (3, 4),
+            verify.verify(CAP, self.package / "manifest.json", manual_required=True),
+        )
 
 
 if __name__ == "__main__":

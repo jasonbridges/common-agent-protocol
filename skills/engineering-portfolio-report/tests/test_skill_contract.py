@@ -10,13 +10,23 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from render_report import THEME, accessible_dependency_svg, chart_svg, differences, graphviz_version, render_dependency_diagrams, render_html  # noqa: E402
+from render_report import (  # noqa: E402
+    THEME,
+    accessible_dependency_svg,
+    chart_svg,
+    differences,
+    graphviz_version,
+    render_dependency_diagrams,
+    render_html,
+)
 from validate_snapshot import SnapshotError, counts, validate_snapshot  # noqa: E402
 
 
 class SkillContractTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.data = json.loads((ROOT / "examples" / "synthetic-snapshot.json").read_text(encoding="utf-8"))
+        self.data = json.loads(
+            (ROOT / "examples" / "synthetic-snapshot.json").read_text(encoding="utf-8")
+        )
 
     def rejects(self, change, needle: str) -> None:
         bad = copy.deepcopy(self.data)
@@ -28,18 +38,34 @@ class SkillContractTests(unittest.TestCase):
     def test_status_chip_colors_meet_wcag_aa_contrast(self) -> None:
         def luminance(h: str) -> float:
             values = [int(h[k : k + 2], 16) / 255 for k in (1, 3, 5)]
-            channel = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in values]
+            channel = [
+                v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+                for v in values
+            ]
             return 0.2126 * channel[0] + 0.7152 * channel[1] + 0.0722 * channel[2]
 
         c = THEME["color"]
-        for key in ("complete", "in_flight", "blocked", "not_started", "unknown", "denied", "candidate", "isolated"):
+        for key in (
+            "complete",
+            "in_flight",
+            "blocked",
+            "not_started",
+            "unknown",
+            "denied",
+            "candidate",
+            "isolated",
+        ):
             with self.subTest(key=key):
-                fg, bg = sorted((luminance(c[key]), luminance(c[key + "_fill"])), reverse=True)
+                fg, bg = sorted(
+                    (luminance(c[key]), luminance(c[key + "_fill"])), reverse=True
+                )
                 self.assertGreaterEqual((fg + 0.05) / (bg + 0.05), 4.5)
 
     def test_long_project_name_requires_short_chart_label(self) -> None:
         self.rejects(
-            lambda d: d["projects"][0].update(name="Very Long Engineering Program That Cannot Fit A Chart"),
+            lambda d: d["projects"][0].update(
+                name="Very Long Engineering Program That Cannot Fit A Chart"
+            ),
             "chart_label",
         )
 
@@ -50,7 +76,9 @@ class SkillContractTests(unittest.TestCase):
         if shutil.which("dot") is None:
             self.skipTest("Graphviz unavailable in isolated environment")
         with tempfile.TemporaryDirectory() as td:
-            generated = render_dependency_diagrams(self.data, Path(td) / "report.html", graphviz_version())
+            generated = render_dependency_diagrams(
+                self.data, Path(td) / "report.html", graphviz_version()
+            )
             self.assertIn("project-orion", generated)
             dot = (Path(td) / "report" / "project-orion-dependencies.dot").read_text()
             svg = (Path(td) / "report" / "project-orion-dependencies.svg").read_text()
@@ -62,16 +90,26 @@ class SkillContractTests(unittest.TestCase):
 
     def test_unpinned_dependency_render_is_not_executed(self) -> None:
         from unittest.mock import patch
-        with patch("render_report.subprocess.run", side_effect=AssertionError("unexpected render")):
-            self.assertEqual({}, render_dependency_diagrams(self.data, Path("unused.html")))
+
+        with patch(
+            "render_report.subprocess.run",
+            side_effect=AssertionError("unexpected render"),
+        ):
+            self.assertEqual(
+                {}, render_dependency_diagrams(self.data, Path("unused.html"))
+            )
 
     def test_graphviz_svg_accessibility_and_dtd_rejection(self) -> None:
         raw = '<svg xmlns="http://www.w3.org/2000/svg"><g/></svg>'
         result = accessible_dependency_svg(raw, "Question?", "A & B")
         self.assertIn('aria-labelledby="diagram-title diagram-description"', result)
         self.assertIn('<desc id="diagram-description">A &amp; B</desc>', result)
-        with self.assertRaisesRegex(RuntimeError, "unsupported Graphviz SVG declaration"):
-            accessible_dependency_svg('<!DOCTYPE svg [<!ENTITY x SYSTEM "file:///tmp/x">]>' + raw, "Q?", "A")
+        with self.assertRaisesRegex(
+            RuntimeError, "unsupported Graphviz SVG declaration"
+        ):
+            accessible_dependency_svg(
+                '<!DOCTYPE svg [<!ENTITY x SYSTEM "file:///tmp/x">]>' + raw, "Q?", "A"
+            )
 
     def test_synthetic_example_is_valid_and_counted_once(self) -> None:
         self.assertEqual([], validate_snapshot(self.data))
@@ -116,7 +154,9 @@ class SkillContractTests(unittest.TestCase):
         previous = copy.deepcopy(self.data)
         current = copy.deepcopy(self.data)
         current["projects"][0]["work_items"] = current["projects"][0]["work_items"][1:]
-        current["projects"][1]["work_items"].append(current["projects"][0]["work_items"].pop())
+        current["projects"][1]["work_items"].append(
+            current["projects"][0]["work_items"].pop()
+        )
         # The moved ID is now a new project/item key and one original scope disappeared.
         delta = differences(current, previous)
         self.assertTrue(any(e[-1] == "added scope" for e in delta))
@@ -131,7 +171,9 @@ class SkillContractTests(unittest.TestCase):
 
     def test_percentage_contradiction_rejected(self) -> None:
         def mutate(d):
-            d["projects"][0]["metrics"][0].update(value=95, unit="%", numerator=1, denominator=10)
+            d["projects"][0]["metrics"][0].update(
+                value=95, unit="%", numerator=1, denominator=10
+            )
 
         self.rejects(mutate, "percentage value inconsistent")
 
@@ -147,14 +189,18 @@ class SkillContractTests(unittest.TestCase):
             with self.subTest(key=key, bad=bad):
 
                 def mutate(d, key=key, bad=bad):
-                    d["projects"][0]["metrics"][0].update(value=50, unit="%", numerator=1, denominator=2)
+                    d["projects"][0]["metrics"][0].update(
+                        value=50, unit="%", numerator=1, denominator=2
+                    )
                     d["projects"][0]["metrics"][0][key] = bad
 
                 self.rejects(mutate, key)
 
     def test_percentage_bounds_and_displayed_precision(self) -> None:
         def bad(d):
-            d["projects"][0]["metrics"][0].update(value=120, unit="%", numerator=6, denominator=5)
+            d["projects"][0]["metrics"][0].update(
+                value=120, unit="%", numerator=6, denominator=5
+            )
 
         self.rejects(bad, "percentage ratio/value out of bounds")
         good = copy.deepcopy(self.data)
@@ -185,29 +231,48 @@ class SkillContractTests(unittest.TestCase):
         )
 
     def test_blocked_requires_a_real_blocker(self) -> None:
-        self.rejects(lambda d: d["projects"][1]["work_items"][1].pop("blocker"), "blocker: required")
+        self.rejects(
+            lambda d: d["projects"][1]["work_items"][1].pop("blocker"),
+            "blocker: required",
+        )
 
     def test_missing_source_cannot_be_published(self) -> None:
-        self.rejects(lambda d: d["projects"][0]["work_items"][0].pop("source_url"), "source_url: URL missing")
+        self.rejects(
+            lambda d: d["projects"][0]["work_items"][0].pop("source_url"),
+            "source_url: URL missing",
+        )
 
     def test_missing_timezone_is_rejected(self) -> None:
-        self.rejects(lambda d: d["report"].update(as_of="2026-11-11T10:00:00"), "missing timezone offset")
+        self.rejects(
+            lambda d: d["report"].update(as_of="2026-11-11T10:00:00"),
+            "missing timezone offset",
+        )
 
     def test_duplicate_work_item_id_is_rejected(self) -> None:
-        self.rejects(lambda d: d["projects"][0]["work_items"][1].update(id="design"), "duplicate item ID")
+        self.rejects(
+            lambda d: d["projects"][0]["work_items"][1].update(id="design"),
+            "duplicate item ID",
+        )
 
     def test_metric_without_sample_is_rejected(self) -> None:
-        self.rejects(lambda d: d["projects"][0]["metrics"][0].pop("sample_size"), "sample_size: positive integer")
+        self.rejects(
+            lambda d: d["projects"][0]["metrics"][0].pop("sample_size"),
+            "sample_size: positive integer",
+        )
 
     def test_query_token_url_is_rejected(self) -> None:
         self.rejects(
-            lambda d: d["projects"][0]["work_items"][0].update(source_url="https://example.invalid/issue?token=xyz"),
+            lambda d: d["projects"][0]["work_items"][0].update(
+                source_url="https://example.invalid/issue?token=xyz"
+            ),
             "secret-free HTTPS",
         )
 
     def test_future_evidence_is_rejected(self) -> None:
         self.rejects(
-            lambda d: d["projects"][0]["work_items"][0].update(observed_at="2026-11-12T00:00:00-08:00"),
+            lambda d: d["projects"][0]["work_items"][0].update(
+                observed_at="2026-11-12T00:00:00-08:00"
+            ),
             "future observation",
         )
 
@@ -234,6 +299,138 @@ class SkillContractTests(unittest.TestCase):
         self.assertIn("<desc", svg)
         self.assertIn("3 items", svg)
         self.assertIn("2 items", svg)
+
+    def test_graphviz_version_mismatch_writes_no_outputs(self) -> None:
+        import tempfile
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "report.html"
+            with (
+                patch("render_report.graphviz_version", return_value="2.43.0"),
+                self.assertRaisesRegex(RuntimeError, "version mismatch"),
+            ):
+                render_dependency_diagrams(self.data, output, "9.0.0")
+            self.assertEqual([], list(Path(directory).iterdir()))
+
+    def test_multiple_graphviz_figures_have_distinct_embedded_ids(self) -> None:
+        import re
+        import shutil
+        import tempfile
+
+        if shutil.which("dot") is None:
+            self.skipTest("Graphviz unavailable in isolated environment")
+        data = copy.deepcopy(self.data)
+        data["projects"][1]["dependencies"] = [{"from": "foundation", "to": "cache"}]
+        with tempfile.TemporaryDirectory() as directory:
+            diagrams = render_dependency_diagrams(
+                data, Path(directory) / "report.html", graphviz_version()
+            )
+            ids = re.findall(r'\bid="([^"]+)"', render_html(data, diagrams=diagrams))
+            self.assertEqual(len(ids), len(set(ids)))
+            self.assertIn("project-orion-title", ids)
+            self.assertIn("project-atlas-title", ids)
+
+    def test_actual_graphviz_segments_and_ports_are_normal(self) -> None:
+        import re
+        import shutil
+        import tempfile
+        from xml.etree import ElementTree as ET
+
+        if shutil.which("dot") is None:
+            self.skipTest("Graphviz unavailable in isolated environment")
+        fixture = (
+            ROOT.parents[1] / "docs/design-system/qualification/fixtures/portfolio.json"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            diagrams = render_dependency_diagrams(
+                json.loads(fixture.read_text()),
+                Path(directory) / "report.html",
+                graphviz_version(),
+            )
+            root = ET.fromstring(diagrams["project-orion"])
+            edges = [node for node in root.iter() if node.get("class") == "edge"]
+            self.assertEqual(5, len(edges))
+            for edge in edges:
+                geometry = edge.find("{http://www.w3.org/2000/svg}path").get("d")
+                self.assertFalse(re.sub(r"[MC0-9.,\s-]", "", geometry), geometry)
+                points = []
+                for kind, body in re.findall(r"([MC])([^MC]+)", geometry):
+                    values = [float(n) for n in re.findall(r"-?\d+(?:\.\d+)?", body)]
+                    current = list(zip(values[::2], values[1::2]))
+                    if kind == "C":
+                        span = [points[-1], *current]
+                        self.assertTrue(
+                            len({p[0] for p in span}) == 1
+                            or len({p[1] for p in span}) == 1,
+                            geometry,
+                        )
+                    points.extend(current)
+                distinct = [
+                    p
+                    for index, p in enumerate(points)
+                    if index == 0 or p != points[index - 1]
+                ]
+                # LR e/w ports must leave/enter horizontally, not just have
+                # right-angle bends somewhere along the edge.
+                self.assertEqual(distinct[0][1], distinct[1][1])
+                self.assertEqual(distinct[-2][1], distinct[-1][1])
+
+    def test_real_pdf_is_reproducible_and_has_no_heading_only_page(self) -> None:
+        import importlib.util
+        import os
+        import shutil
+        import subprocess
+        import tempfile
+
+        if (
+            shutil.which("dot") is None
+            or importlib.util.find_spec("weasyprint") is None
+            or importlib.util.find_spec("fitz") is None
+        ):
+            self.skipTest("requires the locked Graphviz/WeasyPrint/PyMuPDF runtime")
+        import fitz
+
+        fixture = (
+            ROOT.parents[1] / "docs/design-system/qualification/fixtures/portfolio.json"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            rendered = []
+            for index, epoch in enumerate(("0", "123456")):
+                output = Path(directory) / str(index)
+                output.mkdir()
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        str(ROOT / "scripts/render_report.py"),
+                        str(fixture),
+                        "--graphviz-version",
+                        graphviz_version(),
+                        "--output",
+                        str(output / "report.html"),
+                        "--pdf",
+                        str(output / "report.pdf"),
+                        "--chart-output",
+                        str(output / "status.svg"),
+                    ],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                    env=os.environ
+                    | {"SOURCE_DATE_EPOCH": epoch, "PYTHONHASHSEED": "0"},
+                )
+                self.assertEqual(0, result.returncode, result.stderr)
+                rendered.append((output / "report.pdf").read_bytes())
+                with fitz.open(output / "report.pdf") as document:
+                    self.assertTrue(
+                        all(len(page.get_text("words")) > 30 for page in document)
+                    )
+                self.assertIn(
+                    "7 tracked work items", (output / "report.html").read_text()
+                )
+                self.assertIn("5 items", (output / "status.svg").read_text())
+            self.assertEqual(rendered[0], rendered[1])
 
 
 if __name__ == "__main__":

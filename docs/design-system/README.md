@@ -48,5 +48,6 @@ Retain one reproducible source, renderer version and pinned environment, generat
 - [Operational runbooks](../../skills/operational-runbook/SKILL.md)
 - [Engineering portfolio reports](../../skills/engineering-portfolio-report/SKILL.md)
 - [Templates](../../templates/documentation/README.md)
+- [Real-renderer qualification, replay and consumer example](qualification/README.md)
 
 Provenance: generalized from the homelab-infra design system at commit [dbeb1638](https://github.com/jasonbridges/homelab-infra/tree/dbeb1638cdae2bf0b9da670480a34af4408b7683/docs/design-system); the operational and code-quality standards are delivered by CAP #7. Repository-specific trust policies and deployment claims are deliberately not inherited.

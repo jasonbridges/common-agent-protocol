@@ -9,12 +9,15 @@ WeasyPrint for PDF.
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import html
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
 
 from validate_snapshot import SnapshotError, counts, load_snapshot
@@ -29,7 +32,16 @@ COMMON_THEME = json.loads(
 COLOR = THEME["color"]
 COLOR["ink"] = COMMON_THEME["text"]
 COLOR["surface"] = COMMON_THEME["canvas"]
-for _role in ("complete", "in_flight", "blocked", "not_started", "unknown", "denied", "candidate", "isolated"):
+for _role in (
+    "complete",
+    "in_flight",
+    "blocked",
+    "not_started",
+    "unknown",
+    "denied",
+    "candidate",
+    "isolated",
+):
     _shared = COMMON_THEME["planned" if _role == "not_started" else _role]
     COLOR[_role] = _shared["text"]
     COLOR[_role + "_fill"] = _shared["background"]
@@ -61,7 +73,9 @@ def chart_svg(data: dict) -> str:
     ]
     for j, status in enumerate(ORDER):
         x = 260 + j * 156
-        svg.append(f'<rect x="{x}" y="25" width="15" height="15" fill="{COLOR[status]}"/>')
+        svg.append(
+            f'<rect x="{x}" y="25" width="15" height="15" fill="{COLOR[status]}"/>'
+        )
         svg.append(
             f'<text x="{x + 22}" y="38" font-size="17" fill="{COLOR["ink"]}" font-family="DejaVu Sans">{E(LABELS[status])}</text>'
         )
@@ -79,7 +93,9 @@ def chart_svg(data: dict) -> str:
             if not v:
                 continue
             w = 660 * v / n
-            svg.append(f'<rect x="{xpos:.1f}" y="{y - 7}" width="{w:.1f}" height="32" fill="{COLOR[s]}"/>')
+            svg.append(
+                f'<rect x="{xpos:.1f}" y="{y - 7}" width="{w:.1f}" height="32" fill="{COLOR[s]}"/>'
+            )
             if w > 24:
                 svg.append(
                     f'<text x="{xpos + w / 2:.1f}" y="{y + 15}" text-anchor="middle" font-size="16" fill="#FFFFFF" font-weight="bold" font-family="DejaVu Sans">{v}</text>'
@@ -97,25 +113,46 @@ def item_state(item: dict) -> str:
     return f"{item['status']} · {item['stage']} · {item['evidence_level']}"
 
 
-def differences(current: dict, previous: dict | None) -> list[tuple[str, str, str, str]] | None:
+def differences(
+    current: dict, previous: dict | None
+) -> list[tuple[str, str, str, str]] | None:
     if previous is None:
         return None
-    prev = {f"{p['id']}/{i['id']}": i for p in previous["projects"] for i in p["work_items"]}
-    cur = {f"{p['id']}/{i['id']}": i for p in current["projects"] for i in p["work_items"]}
+    prev = {
+        f"{p['id']}/{i['id']}": i for p in previous["projects"] for i in p["work_items"]
+    }
+    cur = {
+        f"{p['id']}/{i['id']}": i for p in current["projects"] for i in p["work_items"]
+    }
     out = []
     for k in sorted(set(cur) | set(prev)):
         if k not in prev:
             out.append((k, "not in prior snapshot", item_state(cur[k]), "added scope"))
         elif k not in cur:
-            out.append((k, item_state(prev[k]), "not in current snapshot", "removed scope"))
+            out.append(
+                (k, item_state(prev[k]), "not in current snapshot", "removed scope")
+            )
         else:
-            changed = [field for field in ("status", "stage", "evidence_level") if cur[k][field] != prev[k][field]]
+            changed = [
+                field
+                for field in ("status", "stage", "evidence_level")
+                if cur[k][field] != prev[k][field]
+            ]
             if changed:
-                out.append((k, item_state(prev[k]), item_state(cur[k]), ", ".join(changed) + " transition"))
+                out.append(
+                    (
+                        k,
+                        item_state(prev[k]),
+                        item_state(cur[k]),
+                        ", ".join(changed) + " transition",
+                    )
+                )
     return out
 
 
-def render_html(data: dict, previous: dict | None = None, diagrams: dict[str, str] | None = None) -> str:
+def render_html(
+    data: dict, previous: dict | None = None, diagrams: dict[str, str] | None = None
+) -> str:
     count = counts(data)
     r = data["report"]
     diagrams = diagrams or {}
@@ -130,11 +167,13 @@ h3{{font-size:12pt;margin:13px 0 6px;break-after:avoid;}}
 a{{color:#1558B0;text-decoration:none;}}
 header{{background:{COLOR["surface_alt"]};border:1px solid {COLOR["line"]};border-radius:12px;padding:17px 20px;}}
 .kicker{{text-transform:uppercase;letter-spacing:.10em;color:{COLOR["in_flight"]};font-weight:bold;font-size:9pt;}}
-.meta{{display:flex;flex-wrap:wrap;gap:6px 18px;color:{COLOR["muted"]};font-size:9pt;}}
+.meta{{display:block;color:{COLOR["muted"]};font-size:9pt;}}
+.meta > div{{display:inline-block;margin-right:18px;margin-bottom:4px;}}
 .meta b{{color:{COLOR["ink"]};}}
 .evidence{{border-top:1px solid {COLOR["line"]};padding-top:8px;margin-top:9px;color:{COLOR["muted"]};font-size:9pt;}}
-.panel{{border:1px solid {COLOR["line"]};border-radius:10px;padding:12px 14px;margin:10px 0;background:white;break-inside:avoid;}}
-.kpis{{display:flex;gap:10px;}}
+.panel{{border:1px solid {COLOR["line"]};border-radius:10px;padding:12px 14px;margin:10px 0;background:white;break-inside:auto;}}
+.kpis{{display:flex;}}
+.kpi:not(:last-child){{margin-right:8px;}}
 .kpi{{flex:1;min-width:0;padding:12px;border:1px solid {COLOR["line"]};border-radius:10px;}}
 .kpi .value{{font-size:24pt;font-weight:800;line-height:1.1;}}
 .kpi .label{{font-size:9pt;color:{COLOR["muted"]};}}
@@ -152,6 +191,7 @@ th,td{{text-align:left;vertical-align:top;padding:7px 8px;border-top:1px solid {
 th{{color:{COLOR["muted"]};font-size:8.7pt;text-transform:uppercase;letter-spacing:.02em;}}
 tr{{break-inside:avoid;}}
 footer{{border-top:1px solid {COLOR["line"]};margin-top:17px;padding-top:8px;color:{COLOR["muted"]};font-size:8.5pt;}}
+@media print{{.projects-heading{{break-before:page;}}}}
 @media screen and (max-width:750px){{body{{padding:10px;}}.kpis{{flex-wrap:wrap;}}.kpi{{min-width:40%;}}table{{font-size:8.7pt;}}.figure{{overflow-x:auto;}}.figure svg{{min-width:610px;}}}}
 """
     totals = {s: sum(t[s] for t in count.values()) for s in ORDER}
@@ -180,7 +220,9 @@ footer{{border-top:1px solid {COLOR["line"]};margin-top:17px;padding-top:8px;col
     d = differences(data, previous)
     out.append("<h2>Weekly delta</h2>")
     if d is None:
-        out.append("<p>No comparable prior snapshot is available. Changes from last week cannot be calculated.</p>")
+        out.append(
+            "<p>No comparable prior snapshot is available. Changes from last week cannot be calculated.</p>"
+        )
     elif not d:
         out.append(
             "<p>No status or qualification transitions across stable work-item IDs. New commits/reviews might still have changed evidence.</p>"
@@ -194,10 +236,13 @@ footer{{border-top:1px solid {COLOR["line"]};margin-top:17px;padding-top:8px;col
                 f"<tr><td>{E(k)}</td><td>{E(old.replace('_', ' '))}</td><td>{E(new.replace('_', ' '))}</td><td>{E(why.replace('_', ' '))}</td></tr>"
             )
         out.append("</tbody></table>")
-    out.append("<h2>Major projects and milestones</h2>")
+    out.append('<h2 class="projects-heading">Major projects and milestones</h2>')
+    figure_number = 2
     for p in data["projects"]:
         pc = count[p["id"]]
-        out.append(f'<section class="panel"><h3>{E(p["name"])} · {E(p["milestone"])} · {E(p["priority"])}</h3>')
+        out.append(
+            f'<section class="panel"><h3>{E(p["name"])} · {E(p["milestone"])} · {E(p["priority"])}</h3>'
+        )
         out.append(f"<p>{E(p['summary'])}</p>")
         out.append(
             "<p><b>Status:</b> "
@@ -219,16 +264,19 @@ footer{{border-top:1px solid {COLOR["line"]};margin-top:17px;padding-top:8px;col
                 f'{chip(it["status"])}<div class="caption">'
                 f"Stage: {E(it['stage'])} | Evidence: {E(it['evidence_level'].replace('_', ' '))}</div>"
             )
-            out.append(f"<tr><td>{E(it['title'])}</td><td>{qualified}</td><td>{detail}</td></tr>")
+            out.append(
+                f"<tr><td>{E(it['title'])}</td><td>{qualified}</td><td>{detail}</td></tr>"
+            )
         out.append("</tbody></table>")
         if p["id"] in diagrams:
             out.append(
-                '<div class="figure"><b>Delivery dependencies — '
+                f'<div class="figure"><b>Figure {figure_number}. Delivery dependencies — '
                 + E(p["name"])
                 + "</b>"
                 + diagrams[p["id"]]
                 + '<p class="caption">Arrows are delivery prerequisites, not authorization or proof of operational readiness. Source-controlled DOT and generated SVG accompany this report.</p></div>'
             )
+            figure_number += 1
         out.append(f"<p><b>Decision requested:</b> {E(p['decision_needed'])}</p>")
         if p.get("metrics"):
             measurements = []
@@ -243,10 +291,18 @@ footer{{border-top:1px solid {COLOR["line"]};margin-top:17px;padding-top:8px;col
                     f"(n={E(m['sample_size'])}{ratio}; observed {E(m['observed_at'])}; "
                     f"{link(m['source_url'], 'source')})"
                 )
-            out.append("<p><b>Observed measurements:</b> " + " · ".join(measurements) + "</p>")
+            out.append(
+                "<p><b>Observed measurements:</b> " + " · ".join(measurements) + "</p>"
+            )
         if p.get("dependencies"):
-            deps = ", ".join(f"{E(e['from'])} → {E(e['to'])}" for e in p["dependencies"])
-            out.append("<p><b>Recorded delivery dependencies:</b> " + deps + " (not runtime authorization arrows).</p>")
+            deps = ", ".join(
+                f"{E(e['from'])} → {E(e['to'])}" for e in p["dependencies"]
+            )
+            out.append(
+                "<p><b>Recorded delivery dependencies:</b> "
+                + deps
+                + " (not runtime authorization arrows).</p>"
+            )
         if p.get("risks"):
             out.append("<ul>")
             for risk in p["risks"]:
@@ -258,7 +314,9 @@ footer{{border-top:1px solid {COLOR["line"]};margin-top:17px;padding-top:8px;col
     if data.get("highlights"):
         out.append("<h2>Evidence-backed highlights</h2><ul>")
         for h in data["highlights"]:
-            out.append(f"<li><b>{E(h['title'])}:</b> {E(h['detail'])} ({link(h['source_url'], 'source')})</li>")
+            out.append(
+                f"<li><b>{E(h['title'])}:</b> {E(h['detail'])} ({link(h['source_url'], 'source')})</li>"
+            )
         out.append("</ul>")
     if data.get("decisions"):
         out.append(
@@ -282,10 +340,16 @@ def _dot_str(value: str) -> str:
 def graphviz_version() -> str:
     """Read the exact version from the selected executable; never guess a pin."""
     if not shutil.which("dot"):
-        raise RuntimeError("Graphviz unavailable; cannot reproduce requested dependency figures")
+        raise RuntimeError(
+            "Graphviz unavailable; cannot reproduce requested dependency figures"
+        )
     observed = subprocess.run(
-        ["dot", "-V"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-        text=True, check=True, timeout=30,
+        ["dot", "-V"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        check=True,
+        timeout=30,
     ).stdout.strip()
     match = re.search(r"graphviz version ([^\s]+)", observed, re.IGNORECASE)
     if not match:
@@ -293,31 +357,51 @@ def graphviz_version() -> str:
     return match[1]
 
 
-def accessible_dependency_svg(svg: str, question: str, description: str) -> str:
+def accessible_dependency_svg(
+    svg: str, question: str, description: str, prefix: str = "diagram"
+) -> str:
     """Normalize Graphviz's inert SVG and add explicit accessible metadata."""
-    svg = re.sub(r"<\?xml.*?\?>", "", svg, flags=re.S)
+    svg = re.sub(r"<\?xml.*?\?>", "", svg, flags=re.DOTALL)
     # Graphviz emits a public SVG DTD. Do not permit an internal entity subset.
-    svg = re.sub(r"<!DOCTYPE\s+svg\s+PUBLIC\s+[^>\[]+>", "", svg, count=1, flags=re.S)
+    svg = re.sub(
+        r"<!DOCTYPE\s+svg\s+PUBLIC\s+[^>\[]+>", "", svg, count=1, flags=re.DOTALL
+    )
     if re.search(r"<!\s*(?:DOCTYPE|ENTITY)\b", svg, re.IGNORECASE):
         raise RuntimeError("unsupported Graphviz SVG declaration")
-    label = '<title id="diagram-title">' + E(question) + '</title>'
-    label += '<desc id="diagram-description">' + E(description) + '</desc>'
-    svg, count = re.subn(r"<svg\b", '<svg role="img" aria-labelledby="diagram-title diagram-description"', svg, count=1)
+    if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]*", prefix):
+        raise RuntimeError("invalid Graphviz SVG identifier prefix")
+    # Multiple dependency diagrams can share one report DOM. Namespace every
+    # Graphviz ID, including node/edge IDs, before adding accessible references.
+    svg = re.sub(r'\bid="([^"]+)"', lambda m: f'id="{prefix}-{E(m[1])}"', svg)
+    label = f'<title id="{prefix}-title">' + E(question) + "</title>"
+    label += f'<desc id="{prefix}-description">' + E(description) + "</desc>"
+    svg, count = re.subn(
+        r"<svg\b",
+        f'<svg role="img" aria-labelledby="{prefix}-title {prefix}-description"',
+        svg,
+        count=1,
+    )
     if count != 1:
         raise RuntimeError("Graphviz SVG root missing")
-    svg, count = re.subn(r"(<svg\b[^>]*>)", lambda m: m[1] + "\n" + label, svg, count=1, flags=re.S)
+    svg, count = re.subn(
+        r"(<svg\b[^>]*>)", lambda m: m[1] + "\n" + label, svg, count=1, flags=re.DOTALL
+    )
     if count != 1:
         raise RuntimeError("Graphviz SVG start tag missing")
     return svg
 
 
-def render_dependency_diagrams(data: dict, output: Path, expected_version: str | None = None) -> dict[str, str]:
+def render_dependency_diagrams(
+    data: dict, output: Path, expected_version: str | None = None
+) -> dict[str, str]:
     """Generate DOT+SVG only when a consumer explicitly pins Graphviz."""
     if expected_version is None:
         return {}
     version = graphviz_version()
     if version != expected_version:
-        raise RuntimeError(f"Graphviz version mismatch: expected {expected_version}, found {version}")
+        raise RuntimeError(
+            f"Graphviz version mismatch: expected {expected_version}, found {version}"
+        )
     diagram_dir = output.with_suffix("")
     diagrams = {}
     for p in data["projects"]:
@@ -331,19 +415,29 @@ def render_dependency_diagrams(data: dict, output: Path, expected_version: str |
         dot = [
             f"// Renderer: {version}",
             "digraph dependencies {",
-            'graph [rankdir=LR, splines=ortho, outputorder=edgesfirst, bgcolor="#FFFFFF", pad="0.3", nodesep="0.5", ranksep="0.75", fontname="DejaVu Sans", fontsize=17];',
-            'node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=13, margin="0.21,0.17", penwidth=1.5];',
+            'graph [rankdir=LR, splines=ortho, outputorder=edgesfirst, bgcolor="#FFFFFF", pad="0.3", nodesep="0.45", ranksep="0.45", fontname="DejaVu Sans", fontsize=17];',
+            'node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=17, margin="0.21,0.17", penwidth=1.5];',
             'edge [color="#64748B", penwidth=1.7, arrowsize=0.75];',
         ]
         for id in sorted(relevant):
             item = local[id]
             role = item["status"]
-            label = f"{item['title']}\n{LABELS[role]}"
+            label = "\n".join(
+                textwrap.wrap(
+                    item["title"],
+                    width=18,
+                    break_long_words=False,
+                    break_on_hyphens=False,
+                )
+                + [LABELS[role]]
+            )
             dot.append(
                 f"{_dot_str(id)} [label={_dot_str(label)}, fillcolor={_dot_str(COLOR[role + '_fill'])}, color={_dot_str(COLOR[role])}, fontcolor={_dot_str(COLOR['ink'])}];"
             )
         for dep in deps:
-            dot.append(f"{_dot_str(dep['from'])} -> {_dot_str(dep['to'])} [tailport=e, headport=w];")
+            dot.append(
+                f"{_dot_str(dep['from'])} -> {_dot_str(dep['to'])} [tailport=e, headport=w];"
+            )
         dot.append("}")
         diagram_dir.mkdir(parents=True, exist_ok=True)
         dot_path = diagram_dir / f"{p['id']}-dependencies.dot"
@@ -351,11 +445,21 @@ def render_dependency_diagrams(data: dict, output: Path, expected_version: str |
         source = "\n".join(dot) + "\n"
         dot_path.write_text(source, encoding="utf-8")
         result = subprocess.run(
-            ["dot", "-Tsvg"], input=source, text=True, capture_output=True,
-            check=True, timeout=30,
+            ["dot", "-Tsvg"],
+            input=source,
+            text=True,
+            capture_output=True,
+            check=True,
+            timeout=30,
         )
-        desc = "Dependency graph for " + p["name"] + "; arrows are delivery prerequisites, not authorization"
-        svg = accessible_dependency_svg(result.stdout, "What must precede delivery?", desc)
+        desc = (
+            "Dependency graph for "
+            + p["name"]
+            + "; arrows are delivery prerequisites, not authorization"
+        )
+        svg = accessible_dependency_svg(
+            result.stdout, "What must precede delivery?", desc, p["id"]
+        )
         svg_path.write_text(svg, encoding="utf-8")
         diagrams[p["id"]] = svg
     return diagrams
@@ -367,7 +471,15 @@ def main() -> int:
     p.add_argument("--previous", type=Path)
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--pdf", type=Path)
-    p.add_argument("--graphviz-version", help="Exact pinned Graphviz version; omit to skip dependency rendering")
+    p.add_argument(
+        "--chart-output",
+        type=Path,
+        help="Write the accessible status SVG separately for manifest/replay checks",
+    )
+    p.add_argument(
+        "--graphviz-version",
+        help="Exact pinned Graphviz version; omit to skip dependency rendering",
+    )
     a = p.parse_args()
     try:
         now = load_snapshot(a.snapshot)
@@ -378,14 +490,40 @@ def main() -> int:
         html_txt = render_html(now, prev, diagrams)
         a.output.parent.mkdir(parents=True, exist_ok=True)
         a.output.write_text(html_txt, encoding="utf-8")
+        if a.chart_output:
+            a.chart_output.parent.mkdir(parents=True, exist_ok=True)
+            a.chart_output.write_text(chart_svg(now) + "\n", encoding="utf-8")
         if a.pdf:
             try:
                 from weasyprint import HTML
             except ImportError:
-                raise RuntimeError("WeasyPrint not installed; HTML created but PDF not produced")
+                raise RuntimeError(
+                    "WeasyPrint not installed; HTML created but PDF not produced"
+                )
             a.pdf.parent.mkdir(parents=True, exist_ok=True)
-            HTML(string=html_txt, base_url=str(a.output.parent)).write_pdf(str(a.pdf))
-    except (SnapshotError, OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
+            # FontTools otherwise writes wall-clock timestamps into subset
+            # fonts. Use this snapshot's explicit as-of date for reproducible
+            # PDF bytes, then restore the caller's environment.
+            previous_epoch = os.environ.get("SOURCE_DATE_EPOCH")
+            os.environ["SOURCE_DATE_EPOCH"] = str(
+                int(dt.datetime.fromisoformat(now["report"]["as_of"]).timestamp())
+            )
+            try:
+                HTML(string=html_txt, base_url=str(a.output.parent)).write_pdf(
+                    str(a.pdf)
+                )
+            finally:
+                if previous_epoch is None:
+                    os.environ.pop("SOURCE_DATE_EPOCH", None)
+                else:
+                    os.environ["SOURCE_DATE_EPOCH"] = previous_epoch
+    except (
+        SnapshotError,
+        OSError,
+        ValueError,
+        RuntimeError,
+        subprocess.SubprocessError,
+    ) as e:
         print(f"FAILED: {e}", file=sys.stderr)
         return 1
     print("PASS: rendered", a.output, "PDF", a.pdf or "(not requested)")
