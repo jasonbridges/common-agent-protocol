@@ -10,7 +10,7 @@ Reviewer: **ChatGPT documentation engineering (author)**. This record is not a m
 
 ## Individual rendered views
 
-Every row was opened and inspected as an individual image at both stated widths. The report's three Letter pages and the plate's one A4 landscape page were separately rasterized with PyMuPDF 1.21.1 at 1.3 × 72 dpi and inspected. The CAD print used a 250 mm-wide illustration on A4 landscape; its scale is illustrative, not 1:1.
+The original qualification at `5e9b513f0ee48805cc05d3efe19cdeaf1cae08d2` opened and inspected every figure at both stated widths. Its report's three Letter pages and plate's one A4 landscape page were separately rasterized with PyMuPDF 1.21.1 at 1.3 × 72 dpi and inspected. For the revised exports, the fresh visual and automated PDF evidence is described in the P2 review corrections section below; the earlier manual print inspection is not attributed to changed report bytes. The CAD print used a 250 mm-wide illustration on A4 landscape; its scale is illustrative, not 1:1.
 
 | Figure | Full width / reading width | Print view | Findings resolved and final result |
 | --- | --- | --- | --- |
@@ -21,7 +21,7 @@ Every row was opened and inspected as an individual image at both stated widths.
 
 Chromium 156.0.8078.149 produced eight individual SVG screenshots for the post-review artifacts. [inspect.cjs](inspect.cjs) recorded 116 text-bound observations with zero clipping observations after the final repairs. Bounds checks support the visual review; they do not detect all overlap, semantics or contrast issues. Shared light/dark token contrast checks pass; these particular exports use the light theme.
 
-The requalified report has three populated pages with 177, 202 and 226 extracted words. Metadata fields have explicit spacing, short status chips remain intact, project evidence rows remain readable, and the source-versus-live distinction is retained. The CAD PDF has one page with 44 extracted words. The PDF geometry checker found no text outside page bounds. No heading-only page, label collision or clipped text remains in the inspected fixtures.
+The requalified report has three populated pages with 177, 202 and 226 extracted words. Metadata fields have explicit spacing, short status chips remain intact, project evidence rows remain readable, and the source-versus-live distinction is retained. The CAD PDF has one page with 44 extracted words. The PDF geometry checker found no text outside page bounds. The post-review PDF preflight found no heading-only pages, text outside page bounds or tiny-text warnings; the revised SVG screen inspection is recorded below.
 
 ## 2026-12-14 P2 review corrections
 
@@ -59,10 +59,10 @@ The actual OpenSCAD STL contains **532 nondegenerate triangles**, is closed and 
 
 ## Publication boundary
 
-The static checker remains unchanged from the original candidate: SHA-256 `9161a5c00f2cc8cfcd5665752f9b604190eb9f5653c7d562b7897914793b1174`. The token file remains SHA-256 `e262908ccb40f8e7cf108a150670dd49405e800e3ebe2d75cd3f38b1c1ba298e`. The actual [Periscope consumer example](consumer-example.md) separately records main-tree provenance and preserved output comparisons. It does not turn these synthetic renderer fixtures into hardware evidence or adopt this unreviewed CAP candidate.
+The current static checker, corrected for the same-line metadata finding at source commit `5d6a770b4d4e733e30ee3b0b981c9aec1c8126ad`, has SHA-256 `0976daca9a415ae26eb364705ccddedfe0ae75c4fceab6f2a2427d071a1013a7`. The earlier checker SHA-256 `9161a5c00f2cc8cfcd5665752f9b604190eb9f5653c7d562b7897914793b1174` identifies only the historical qualification and dated consumer receipt; it is not the current checker identity. The token file remains SHA-256 `e262908ccb40f8e7cf108a150670dd49405e800e3ebe2d75cd3f38b1c1ba298e`. The actual [Periscope consumer example](consumer-example.md) separately records main-tree provenance and preserved output comparisons. It does not turn these synthetic renderer fixtures into hardware evidence or adopt this unreviewed CAP candidate.
 
 ## Regression and repository checks
 
-The complete CAP suite executed inside the qualified offline image: **109 tests passed, zero skipped**. The newly exercised boundaries include actual Graphviz segment/port geometry, version mismatch before output creation, unique IDs across multiple embedded figures, real PDF byte reproduction under different caller epochs, absence of heading-only pages, real Mermaid arrow preservation and rejection profiles, CAD projection retention and invalid-input rejection, runtime mismatch before writes, and the real four-figure package manifest. The original manifest/parser/token tests remain in the suite.
+The complete post-review CAP suite at source commit `5d6a770b4d4e733e30ee3b0b981c9aec1c8126ad` executed inside the qualified offline image: **112 tests passed, zero skipped**. The previous 109-test result belongs to the pre-correction source at `5e9b513f0ee48805cc05d3efe19cdeaf1cae08d2`. The newly exercised boundaries include actual Graphviz segment/port geometry, version mismatch before output creation, unique IDs across multiple embedded figures, real PDF byte reproduction under different caller epochs, absence of heading-only pages, real Mermaid arrow preservation and rejection profiles, CAD projection retention and invalid-input rejection, runtime mismatch before writes, and the real four-figure package manifest. The original manifest/parser/token tests remain in the suite.
 
 Python checks ran with explicit repository-independent configuration: `ruff check --isolated --select E4,E7,E9,F,I` and `ruff format --isolated --check` over the five changed Python implementation/test files. Both JavaScript adapters passed `node --check`; `git diff --check` passed. The all-CAP Markdown link test includes the new qualification pages. No hosted Actions run is claimed; this repository has no workflow configured for this candidate.
