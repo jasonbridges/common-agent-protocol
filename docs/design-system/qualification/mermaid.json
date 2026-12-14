@@ -1,0 +1,43 @@
+{
+  "securityLevel": "strict",
+  "htmlLabels": false,
+  "theme": "base",
+  "themeVariables": {
+    "fontFamily": "DejaVu Sans",
+    "fontSize": "20px",
+    "background": "#FFFFFF",
+    "lineColor": "#40546D",
+    "primaryColor": "#E9EDF2",
+    "primaryBorderColor": "#516276",
+    "primaryTextColor": "#354659",
+    "actorBkg": "#E9EDF2",
+    "actorBorder": "#516276",
+    "actorTextColor": "#354659",
+    "signalColor": "#40546D",
+    "signalTextColor": "#1C2B3C",
+    "noteBkgColor": "#E9EDF2",
+    "noteBorderColor": "#53677C",
+    "noteTextColor": "#354659",
+    "labelBoxBkgColor": "#F6F8FB",
+    "labelBoxBorderColor": "#40546D",
+    "labelTextColor": "#1C2B3C",
+    "loopTextColor": "#1C2B3C",
+    "activationBkgColor": "#EEE7FA",
+    "activationBorderColor": "#7346A1",
+    "sequenceNumberColor": "#1C2B3C"
+  },
+  "deterministicIds": true,
+  "deterministicIDSeed": "cap-issue-10",
+  "sequence": {
+    "useMaxWidth": false,
+    "actorMargin": 70,
+    "width": 150,
+    "height": 60,
+    "messageMargin": 44,
+    "boxMargin": 14,
+    "noteMargin": 20,
+    "diagramMarginX": 24,
+    "diagramMarginY": 24,
+    "mirrorActors": false
+  }
+}

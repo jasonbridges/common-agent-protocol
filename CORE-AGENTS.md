@@ -27,7 +27,7 @@ To prevent context exhaustion, token waste, and hallucinated designs, agents **m
 2. The assigned GitHub issue / task description and its full comment history
 3. Referenced implementation plans, designs, specifications, and schemas
 4. Referenced ADRs and security policies
-5. Relevant engineering guides in [`.agents/docs/code-quality/README.md`](docs/code-quality/README.md) and [`.agents/docs/testing/test-design.md`](docs/testing/test-design.md)
+5. Relevant engineering guides in [`.agents/docs/code-quality/README.md`](docs/code-quality/README.md) and [`.agents/docs/testing/test-design.md`](docs/testing/test-design.md); for documentation work, load the [shared documentation design system](docs/design-system/README.md) and the relevant [authoring skill](skills/README.md). Preserve local normative decisions and distinguish document validation from runtime qualification.
 6. Confirm all declared dependencies are complete on `main`
 7. Only then inspect implementation packages and tests touched by the planned change
 

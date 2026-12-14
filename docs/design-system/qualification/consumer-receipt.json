@@ -1,0 +1,69 @@
+{
+  "as_of": "2026-12-14",
+  "checker_sha256": "9161a5c00f2cc8cfcd5665752f9b604190eb9f5653c7d562b7897914793b1174",
+  "consumer_cap_gitlink": "a16633b808faec2d33c1b41e031d716b30b0ba42",
+  "consumer_head": "7ae6fbc777d9bf9cda3deb853b6f67d019b5a90d",
+  "consumer_repository": "jasonbridges/periscope",
+  "outputs": 76,
+  "package_document_memberships": 45,
+  "qualification": "Static CAP compatibility and preserved independent replay bytes against an archived merged tree; no adoption, CI, new visual review or hardware run.",
+  "results": [
+    {
+      "documents": 17,
+      "exit_code": 0,
+      "figures": 30,
+      "manifest": "docs/architecture/diagrams/themed-manifest.json",
+      "manifest_sha256": "3ac36c8e38e1be67902d68733b52989051e7c0dc2590e5345152a735336c7afb",
+      "outputs": 30,
+      "package": "architecture",
+      "package_source_head": "0611125ad005f165a1eac68a0168b12265c75a92",
+      "replay_note": "Existing owner-produced independent output mirror re-compared; no fresh render or visual/hardware run in this consumer check.",
+      "source_ref": "https://github.com/jasonbridges/periscope/blob/7ae6fbc777d9bf9cda3deb853b6f67d019b5a90d/docs/architecture/diagrams/themed-manifest.json",
+      "stderr": "",
+      "stdout": "OK: 17 documents, 30 figure records, shared token contrast\nReplay: exact output bytes compared\nManual QA: declarations checked; independent inspection is not automated\n"
+    },
+    {
+      "documents": 13,
+      "exit_code": 0,
+      "figures": 2,
+      "manifest": "docs/development/diagrams/themed-manifest.json",
+      "manifest_sha256": "403573e654e1da2a92586f71befd4e8120730eafc7a8616571201c17e61d0811",
+      "outputs": 2,
+      "package": "engineering",
+      "package_source_head": "4049989f082d2dc7dfbf87d081fac887a2bdc79f",
+      "replay_note": "Existing owner-produced independent output mirror re-compared; no fresh render or visual/hardware run in this consumer check.",
+      "source_ref": "https://github.com/jasonbridges/periscope/blob/7ae6fbc777d9bf9cda3deb853b6f67d019b5a90d/docs/development/diagrams/themed-manifest.json",
+      "stderr": "",
+      "stdout": "OK: 13 documents, 2 figure records, shared token contrast\nReplay: exact output bytes compared\nManual QA: declarations checked; independent inspection is not automated\n"
+    },
+    {
+      "documents": 10,
+      "exit_code": 0,
+      "figures": 25,
+      "manifest": "hardware/mechanical/figure-manifest.json",
+      "manifest_sha256": "3e3f81c6b9eb442d1e5f9c28ad8e3731bae71a127d4be262d49a1952e6f105bc",
+      "outputs": 44,
+      "package": "mechanical",
+      "package_source_head": "ceb8e04a1bfc277182ef22358c57e41b88bd88a7",
+      "replay_note": "Existing owner-produced independent output mirror re-compared; no fresh render or visual/hardware run in this consumer check.",
+      "source_ref": "https://github.com/jasonbridges/periscope/blob/7ae6fbc777d9bf9cda3deb853b6f67d019b5a90d/hardware/mechanical/figure-manifest.json",
+      "stderr": "",
+      "stdout": "OK: 10 documents, 25 figure records, shared token contrast\nReplay: exact output bytes compared\nManual QA: declarations checked; independent inspection is not automated\n"
+    },
+    {
+      "documents": 5,
+      "exit_code": 0,
+      "figures": 0,
+      "manifest": "docs/runbooks/documentation-manifest.json",
+      "manifest_sha256": "c76f9af7423508a28b32de73c79fa4865289a4001aacbe7cc688c548e3550251",
+      "outputs": 0,
+      "package": "runbooks",
+      "package_source_head": "e92a40ab18c38833b7e4140c81eecbfcc2c3efea",
+      "replay_note": "Documents-only package; no rendering replay is claimed.",
+      "source_ref": "https://github.com/jasonbridges/periscope/blob/7ae6fbc777d9bf9cda3deb853b6f67d019b5a90d/docs/runbooks/documentation-manifest.json",
+      "stderr": "",
+      "stdout": "OK: 5 documents, 0 figure records, shared token contrast\nReplay: not performed (static hashes only)\nManual QA: declarations checked; independent inspection is not automated\n"
+    }
+  ],
+  "unique_documents": 45
+}

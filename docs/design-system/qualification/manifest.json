@@ -1,0 +1,375 @@
+{
+  "schema": "cap-documentation/v1",
+  "document_globs": [
+    "docs/design-system/qualification/*.md"
+  ],
+  "metadata_globs": [
+    "docs/design-system/qualification/*.md"
+  ],
+  "index_globs": [
+    "docs/design-system/qualification/*.md"
+  ],
+  "indexes": [
+    "docs/design-system/qualification/README.md"
+  ],
+  "figure_globs": [
+    "docs/design-system/qualification/exports/**/*.svg",
+    "docs/design-system/qualification/exports/*.stl",
+    "docs/design-system/qualification/exports/*.pdf",
+    "docs/design-system/qualification/exports/**/*.dot",
+    "docs/design-system/qualification/exports/*.html"
+  ],
+  "figures": [
+    {
+      "id": "graphviz-delivery",
+      "model": "delivery-DAG",
+      "level": "source-stage",
+      "question": "Which prerequisites join before the synthetic pilot?",
+      "description": "Five explicitly enumerated nodes with independent gateway and isolation prerequisites joining at integration review.",
+      "legend": "Teal complete, blue in flight, amber blocked, slate not started; arrows mean prerequisites, not permission.",
+      "as_of": "2026-12-14",
+      "authority": "Synthetic qualification fixture under CAP issue #10; not a production architecture or delivery claim",
+      "qualification": "Actual pinned rendering and exact replay; author visual QA; independent maintainer acceptance pending",
+      "references": [
+        "docs/design-system/qualification/README.md",
+        "docs/design-system/qualification/QA.md",
+        "https://github.com/jasonbridges/common-agent-protocol/issues/10"
+      ],
+      "sources": [
+        {
+          "path": "docs/design-system/qualification/Containerfile",
+          "sha256": "940af6f03e4fda72a2701567616f3e81a51d21bbccb7389d4a8479c0b2b9a423"
+        },
+        {
+          "path": "docs/design-system/qualification/exports/portfolio/project-orion-dependencies.dot",
+          "sha256": "e6ba6f66677918b749fcbf5f929accbb2b6d55ce4c139f3a6d2840367d87af7b"
+        },
+        {
+          "path": "docs/design-system/qualification/fixtures/portfolio.json",
+          "sha256": "d1b4d107489afe1108885c5f929352a036233f680b8cca419095a84de9ff4f5a"
+        },
+        {
+          "path": "docs/design-system/qualification/package-lock.json",
+          "sha256": "74717a3123632dc3836463c8d76238e8492b2baa2c0c27073e7fdcf8cd5f0cd5"
+        },
+        {
+          "path": "docs/design-system/qualification/package.json",
+          "sha256": "63a7fa9b31ddbc20435da5dba283ea8a158c8cdb2214dbb03d046761a545f8e3"
+        },
+        {
+          "path": "docs/design-system/qualification/render.py",
+          "sha256": "b47f0a16a2b374b588b13ba4c728764e1fc6eea50d403e99d5e3238b49af0f36"
+        },
+        {
+          "path": "docs/design-system/qualification/runtime-lock.json",
+          "sha256": "8b7ace81605e12af3a5f1aaeaef38a8b3820b4bc0838232d4183486967dc0486"
+        },
+        {
+          "path": "docs/design-system/tokens.json",
+          "sha256": "e262908ccb40f8e7cf108a150670dd49405e800e3ebe2d75cd3f38b1c1ba298e"
+        },
+        {
+          "path": "skills/engineering-portfolio-report/assets/theme-tokens.json",
+          "sha256": "09ff45ef2aeb4142200cf88d6444921de8798793c8c6ca1830d867fa626f4ba6"
+        },
+        {
+          "path": "skills/engineering-portfolio-report/scripts/render_report.py",
+          "sha256": "2d615ece1b94409b10ffd250064c6be9c5a87c306f6c7177c39014f25a3505bb"
+        },
+        {
+          "path": "skills/engineering-portfolio-report/scripts/validate_snapshot.py",
+          "sha256": "fb99b2d66873b125f691e035944c833ec588e3ba71ec56705f6edd5de5c71b87"
+        }
+      ],
+      "outputs": [
+        {
+          "path": "docs/design-system/qualification/exports/portfolio/project-orion-dependencies.svg",
+          "sha256": "d00fb6c25a307ed678a6e4237b82a4e93b1507489e6f9411f31411ef6f689aa2",
+          "format": "svg"
+        }
+      ],
+      "renderer": {
+        "name": "Graphviz",
+        "version": "2.43.0",
+        "environment": "docs/design-system/qualification/runtime-lock.json",
+        "instructions": "Review and run the fixed fixture pipeline described in docs/design-system/qualification/README.md; source read-only, network disabled, new output root. The shared checker never executes this field."
+      },
+      "manual_qa": {
+        "status": "passed",
+        "reviewer": "ChatGPT documentation engineering (author)",
+        "date": "2026-12-14",
+        "widths": [
+          "full",
+          "800px"
+        ],
+        "notes": "Full 1007px and 800px; Letter report page 2. Normal orthogonal e/w ports, readable labels and explicit stages; no clipping or overlap. See QA.md and render-receipt.json for exact artifact identities and evidence limits."
+      }
+    },
+    {
+      "id": "python-delivery-chart",
+      "model": "count-chart",
+      "level": "enumerated synthetic source",
+      "question": "How are seven explicitly listed work items distributed?",
+      "description": "Five Orion and two Atlas items, counted from a synthetic JSON snapshot.",
+      "legend": "Named status legend, integer segment counts and project denominators; no effort-weighted or live-completion inference.",
+      "as_of": "2026-12-14",
+      "authority": "Synthetic qualification fixture under CAP issue #10; not a production architecture or delivery claim",
+      "qualification": "Actual pinned rendering and exact replay; author visual QA; independent maintainer acceptance pending",
+      "references": [
+        "docs/design-system/qualification/README.md",
+        "docs/design-system/qualification/QA.md",
+        "https://github.com/jasonbridges/common-agent-protocol/issues/10"
+      ],
+      "sources": [
+        {
+          "path": "docs/design-system/qualification/Containerfile",
+          "sha256": "940af6f03e4fda72a2701567616f3e81a51d21bbccb7389d4a8479c0b2b9a423"
+        },
+        {
+          "path": "docs/design-system/qualification/exports/portfolio.html",
+          "sha256": "5536922e0e074a38ce4f5b440944946fcbb1ee6fe4edba780d6858c5eb00140f"
+        },
+        {
+          "path": "docs/design-system/qualification/exports/portfolio/project-orion-dependencies.dot",
+          "sha256": "e6ba6f66677918b749fcbf5f929accbb2b6d55ce4c139f3a6d2840367d87af7b"
+        },
+        {
+          "path": "docs/design-system/qualification/fixtures/portfolio.json",
+          "sha256": "d1b4d107489afe1108885c5f929352a036233f680b8cca419095a84de9ff4f5a"
+        },
+        {
+          "path": "docs/design-system/qualification/package-lock.json",
+          "sha256": "74717a3123632dc3836463c8d76238e8492b2baa2c0c27073e7fdcf8cd5f0cd5"
+        },
+        {
+          "path": "docs/design-system/qualification/package.json",
+          "sha256": "63a7fa9b31ddbc20435da5dba283ea8a158c8cdb2214dbb03d046761a545f8e3"
+        },
+        {
+          "path": "docs/design-system/qualification/render.py",
+          "sha256": "b47f0a16a2b374b588b13ba4c728764e1fc6eea50d403e99d5e3238b49af0f36"
+        },
+        {
+          "path": "docs/design-system/qualification/runtime-lock.json",
+          "sha256": "8b7ace81605e12af3a5f1aaeaef38a8b3820b4bc0838232d4183486967dc0486"
+        },
+        {
+          "path": "docs/design-system/tokens.json",
+          "sha256": "e262908ccb40f8e7cf108a150670dd49405e800e3ebe2d75cd3f38b1c1ba298e"
+        },
+        {
+          "path": "skills/engineering-portfolio-report/assets/theme-tokens.json",
+          "sha256": "09ff45ef2aeb4142200cf88d6444921de8798793c8c6ca1830d867fa626f4ba6"
+        },
+        {
+          "path": "skills/engineering-portfolio-report/scripts/render_report.py",
+          "sha256": "2d615ece1b94409b10ffd250064c6be9c5a87c306f6c7177c39014f25a3505bb"
+        },
+        {
+          "path": "skills/engineering-portfolio-report/scripts/validate_snapshot.py",
+          "sha256": "fb99b2d66873b125f691e035944c833ec588e3ba71ec56705f6edd5de5c71b87"
+        }
+      ],
+      "outputs": [
+        {
+          "path": "docs/design-system/qualification/exports/status-chart.svg",
+          "sha256": "010738c7b0024e6f89257562d292865d8f4ddfcc2492e13601b0b1f9e4889a82",
+          "format": "svg"
+        },
+        {
+          "path": "docs/design-system/qualification/exports/portfolio.pdf",
+          "sha256": "c09e6f916cf08a409c9c3d4736255facc59110fb05567b974c1e6a533cbf5c64",
+          "format": "pdf"
+        }
+      ],
+      "renderer": {
+        "name": "CPython report renderer and WeasyPrint",
+        "version": "3.11.2",
+        "environment": "docs/design-system/qualification/runtime-lock.json",
+        "instructions": "Review and run the fixed fixture pipeline described in docs/design-system/qualification/README.md; source read-only, network disabled, new output root. The shared checker never executes this field."
+      },
+      "manual_qa": {
+        "status": "passed",
+        "reviewer": "ChatGPT documentation engineering (author)",
+        "date": "2026-12-14",
+        "widths": [
+          "full",
+          "800px"
+        ],
+        "notes": "Full 1040px and 800px; all three Letter report pages inspected. States and 5/2 denominators agree with seven-item source; metadata/chips/figures readable. See QA.md and render-receipt.json for exact artifact identities and evidence limits."
+      }
+    },
+    {
+      "id": "mermaid-review-sequence",
+      "model": "sequence",
+      "level": "modeled source-review behavior",
+      "question": "When do source checks request independent review or repair?",
+      "description": "Candidate, Validator, Reviewer and Audit exchange five modeled messages across explicit success/failure alternatives.",
+      "legend": "Neutral actor boxes represent modeled participants; arrows are messages, dashed return requests repair. Source checks do not establish live readiness.",
+      "as_of": "2026-12-14",
+      "authority": "Synthetic qualification fixture under CAP issue #10; not a production architecture or delivery claim",
+      "qualification": "Actual pinned rendering and exact replay; author visual QA; independent maintainer acceptance pending",
+      "references": [
+        "docs/design-system/qualification/README.md",
+        "docs/design-system/qualification/QA.md",
+        "https://github.com/jasonbridges/common-agent-protocol/issues/10"
+      ],
+      "sources": [
+        {
+          "path": "docs/design-system/qualification/Containerfile",
+          "sha256": "940af6f03e4fda72a2701567616f3e81a51d21bbccb7389d4a8479c0b2b9a423"
+        },
+        {
+          "path": "docs/design-system/qualification/fixtures/review-sequence.mmd",
+          "sha256": "4afe9cee19a958151695d6f821a114085339487d4eb6035e6d77c644727a8bfa"
+        },
+        {
+          "path": "docs/design-system/qualification/mermaid.json",
+          "sha256": "4c484d3da6a6a956624608842b1dd223dd92ef276db1c657f3b07274a062ad43"
+        },
+        {
+          "path": "docs/design-system/qualification/normalize_mermaid.cjs",
+          "sha256": "ff97b2fb5365e72102f1153fd20b92d7aa9669e230a7f261f647f34234d5bedf"
+        },
+        {
+          "path": "docs/design-system/qualification/package-lock.json",
+          "sha256": "74717a3123632dc3836463c8d76238e8492b2baa2c0c27073e7fdcf8cd5f0cd5"
+        },
+        {
+          "path": "docs/design-system/qualification/package.json",
+          "sha256": "63a7fa9b31ddbc20435da5dba283ea8a158c8cdb2214dbb03d046761a545f8e3"
+        },
+        {
+          "path": "docs/design-system/qualification/puppeteer.json",
+          "sha256": "e84efb28a7805adf216a08c9c72e9380ea7525e6641a30c37010ecb761301b2c"
+        },
+        {
+          "path": "docs/design-system/qualification/render.py",
+          "sha256": "b47f0a16a2b374b588b13ba4c728764e1fc6eea50d403e99d5e3238b49af0f36"
+        },
+        {
+          "path": "docs/design-system/qualification/runtime-lock.json",
+          "sha256": "8b7ace81605e12af3a5f1aaeaef38a8b3820b4bc0838232d4183486967dc0486"
+        },
+        {
+          "path": "docs/design-system/tokens.json",
+          "sha256": "e262908ccb40f8e7cf108a150670dd49405e800e3ebe2d75cd3f38b1c1ba298e"
+        }
+      ],
+      "outputs": [
+        {
+          "path": "docs/design-system/qualification/exports/review-sequence.svg",
+          "sha256": "644bc29668d0d34ebc5a55fa25c8db6f3513419bdf844137c9ebcf970185a3b4",
+          "format": "svg"
+        }
+      ],
+      "renderer": {
+        "name": "Mermaid CLI with bounded passive sequence adapter",
+        "version": "11.12.0",
+        "environment": "docs/design-system/qualification/runtime-lock.json",
+        "instructions": "Review and run the fixed fixture pipeline described in docs/design-system/qualification/README.md; source read-only, network disabled, new output root. The shared checker never executes this field."
+      },
+      "manual_qa": {
+        "status": "passed",
+        "reviewer": "ChatGPT documentation engineering (author)",
+        "date": "2026-12-14",
+        "widths": [
+          "full",
+          "800px"
+        ],
+        "notes": "Full 1070px and 800px; all five arrows, one leftward repair, alternative guards and text backplates inspected. No message/guard text collides with lifelines. See QA.md and render-receipt.json for exact artifact identities and evidence limits."
+      }
+    },
+    {
+      "id": "openscad-plate",
+      "model": "mechanical-top-view",
+      "level": "modeled part revision A",
+      "question": "What dimensions define the synthetic two-hole mounting plate?",
+      "description": "Actual OpenSCAD solid and projection: 60 by 36 by 3 mm; two 64-facet 4 mm through-holes at 40 mm spacing.",
+      "legend": "All dimensions in mm; illustrative scale and model-only status; diagonal mechanical leaders are a notation exception. No physical fit, tolerance or manufacturing qualification.",
+      "as_of": "2026-12-14",
+      "authority": "Synthetic qualification fixture under CAP issue #10; not a production architecture or delivery claim",
+      "qualification": "Actual pinned rendering and exact replay; author visual QA; independent maintainer acceptance pending",
+      "references": [
+        "docs/design-system/qualification/README.md",
+        "docs/design-system/qualification/QA.md",
+        "https://github.com/jasonbridges/common-agent-protocol/issues/10"
+      ],
+      "sources": [
+        {
+          "path": "docs/design-system/qualification/Containerfile",
+          "sha256": "940af6f03e4fda72a2701567616f3e81a51d21bbccb7389d4a8479c0b2b9a423"
+        },
+        {
+          "path": "docs/design-system/qualification/exports/plate.html",
+          "sha256": "a5aa68477d4e9e718aa1d457fb32be1bf42f9d0150d42834b641cdc8aa4cb116"
+        },
+        {
+          "path": "docs/design-system/qualification/fixtures/plate.json",
+          "sha256": "57fdce52e447425552d327cd3b100b3d4043daec7856981d7aeaa5a46e10ca78"
+        },
+        {
+          "path": "docs/design-system/qualification/fixtures/plate.scad",
+          "sha256": "104094f0511d3172c77c12b4cc240dcf5f1157106d2f02dda2518d12a3249f64"
+        },
+        {
+          "path": "docs/design-system/qualification/normalize_cad.py",
+          "sha256": "45a36aa3090cc794c23b7470539562ff77514566a4b8146a99d19feb3f4a026f"
+        },
+        {
+          "path": "docs/design-system/qualification/package-lock.json",
+          "sha256": "74717a3123632dc3836463c8d76238e8492b2baa2c0c27073e7fdcf8cd5f0cd5"
+        },
+        {
+          "path": "docs/design-system/qualification/package.json",
+          "sha256": "63a7fa9b31ddbc20435da5dba283ea8a158c8cdb2214dbb03d046761a545f8e3"
+        },
+        {
+          "path": "docs/design-system/qualification/render.py",
+          "sha256": "b47f0a16a2b374b588b13ba4c728764e1fc6eea50d403e99d5e3238b49af0f36"
+        },
+        {
+          "path": "docs/design-system/qualification/runtime-lock.json",
+          "sha256": "8b7ace81605e12af3a5f1aaeaef38a8b3820b4bc0838232d4183486967dc0486"
+        },
+        {
+          "path": "docs/design-system/tokens.json",
+          "sha256": "e262908ccb40f8e7cf108a150670dd49405e800e3ebe2d75cd3f38b1c1ba298e"
+        }
+      ],
+      "outputs": [
+        {
+          "path": "docs/design-system/qualification/exports/plate.svg",
+          "sha256": "012b7a26e58ccce0985904dab07d93dbeed23c94b66c91608abe3a94d08d35ef",
+          "format": "svg"
+        },
+        {
+          "path": "docs/design-system/qualification/exports/plate.stl",
+          "sha256": "d639f0792a8870b62a8e151bc398959fef5f18deaac9bf0a1e9a75d2c8a427ee",
+          "format": "stl"
+        },
+        {
+          "path": "docs/design-system/qualification/exports/plate.pdf",
+          "sha256": "273fc2189a809e1e3fd2580391e6e9dc591950e77d2013407676f2cd9a0284d9",
+          "format": "pdf"
+        }
+      ],
+      "renderer": {
+        "name": "OpenSCAD with bounded dimensioned projection adapter",
+        "version": "2021.01",
+        "environment": "docs/design-system/qualification/runtime-lock.json",
+        "instructions": "Review and run the fixed fixture pipeline described in docs/design-system/qualification/README.md; source read-only, network disabled, new output root. The shared checker never executes this field."
+      },
+      "manual_qa": {
+        "status": "passed",
+        "reviewer": "ChatGPT documentation engineering (author)",
+        "date": "2026-12-14",
+        "widths": [
+          "full",
+          "800px"
+        ],
+        "notes": "Full 1000px and 800px; one A4 landscape page at 250 mm illustration width. Two-hole geometry, independent dimensions, revision and units inspected. Callout moved left to resolve collision; physical fit unqualified. See QA.md and render-receipt.json for exact artifact identities and evidence limits."
+      }
+    }
+  ]
+}

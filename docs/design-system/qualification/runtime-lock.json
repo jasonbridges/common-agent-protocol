@@ -1,0 +1,44 @@
+{
+  "base_image": "docker.io/library/node@sha256:b21fe589dfbe5cc39365d0544b9be3f1f33f55f3c86c87a76ff65a02f8f5848e",
+  "base_linux_amd64_manifest": "sha256:c385ec44d77c785e2364ac0c9b150809a0fdc17fde3dbf061e3dad07242c6a85",
+  "platform": "linux/amd64",
+  "qualification": "Local immutable image built from the committed Containerfile/npm lock; not published to a registry. Rebuilding must reproduce the runtime fingerprint before new output can be accepted.",
+  "qualified_image": "sha256:0b3ceaef84672f7c35c3210d49240f1422ff3dd70fec3294d039b35479176eb9",
+  "replay_environment": {
+    "LANG": "C.UTF-8",
+    "LC_ALL": "C.UTF-8",
+    "PYTHONDONTWRITEBYTECODE": "1",
+    "PYTHONHASHSEED": "0",
+    "QT_QPA_PLATFORM": "offscreen",
+    "SOURCE_DATE_EPOCH": "1794420000"
+  },
+  "runtime": {
+    "executables": {
+      "/usr/bin/dot": "419049c248ab2b4830da209e93ae98a5bdb9580e12057f547bb31c0a336153da",
+      "/usr/bin/openscad": "ffa1b16a69587cb2d99171a87e40e785ea22cb03fc0516d7f5e4df51b7ff66c8",
+      "/usr/bin/python3.11": "9bee109da0dce17a7c9eeaca9f420cc6770a9fe143b9382d73bd22fe59b21a5f",
+      "/usr/lib/chromium/chromium": "0546d4595bc204943a98b259cde55f663bbb79e0c5337df93eceff62f7c167e0",
+      "/usr/local/bin/node": "b1cbec894e45a5814b6ab756e1e14f8a76516273197e67e0412b57c1e10d0d9f"
+    },
+    "fonts": {
+      "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf": "0d977336a6d5fba34eab8e3199eb218327161b5143749f802982c2bc34df0c96",
+      "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf": "abdc775b21b1bc470d50c97e790d276f2054b7504e56e5bd3e64f48d68582322",
+      "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf": "2964f6dac8e6e9d71613928340f17bf868e9ea51692cca333c79e74962f02233",
+      "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf": "0f5db4f1749979d961019838b160bec74abdf7f9eca69553fe1aa856bbff49a4",
+      "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf": "e2fd85eba2de65ac270d1cdb1685e252eb827f600850cf62af2d20c41b22e945",
+      "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf": "13e61509f5c81d7c3132810f4f903e3523df89c802bf6e0674621e8f659cdfe1"
+    },
+    "npm_lock_sha256": "74717a3123632dc3836463c8d76238e8492b2baa2c0c27073e7fdcf8cd5f0cd5",
+    "package_inventory_sha256": "d654b25ccbcfe6d4ce8e415223ddbce6e4a266c4fbd162b059e66c7bca32e717",
+    "versions": {
+      "chromium": "Chromium 156.0.8078.149 built on Debian GNU/Linux 12 (bookworm)",
+      "graphviz": "dot - graphviz version 2.43.0 (0)",
+      "mermaid_cli": "11.12.0",
+      "node": "v22.20.0",
+      "openscad": "OpenSCAD version 2021.01",
+      "python": "Python 3.11.2",
+      "weasyprint": "WeasyPrint version 57.2"
+    }
+  },
+  "schema": "cap-renderer-qualification/v1"
+}
