@@ -62,13 +62,25 @@ def chip(status: str) -> str:
 
 
 def chart_svg(data: dict) -> str:
+    """Count-scaled SVG; each count remains visible and accessible without HTML."""
     projects = data["projects"]
-    height = 110 + 60 * len(projects)
+    height = 125 + 110 * len(projects)
     width = 1040
+    sums = counts(data)
+    maximum = max(len(p["work_items"]) for p in projects)
+    breakdowns = [
+        p["name"]
+        + ": "
+        + ", ".join(f"{LABELS[status]} {sums[p['id']][status]}" for status in ORDER)
+        + f"; total {len(p['work_items'])}"
+        for p in projects
+    ]
     svg = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" role="img" aria-labelledby="status-chart-title status-chart-desc">',
-        '<title id="status-chart-title">Portfolio work item delivery status by project</title>',
-        '<desc id="status-chart-desc">Counts of complete, in-flight, blocked, not-started and unknown items by major project. Counts and denominators are printed alongside every bar.</desc>',
+        '<title id="status-chart-title">Portfolio work item counts by project</title>',
+        '<desc id="status-chart-desc">Common count scale, one item is the same width in every project. '
+        + E("; ".join(breakdowns))
+        + "</desc>",
         f'<rect width="{width}" height="{height}" fill="{COLOR["surface"]}"/>',
     ]
     for j, status in enumerate(ORDER):
@@ -79,28 +91,30 @@ def chart_svg(data: dict) -> str:
         svg.append(
             f'<text x="{x + 22}" y="38" font-size="17" fill="{COLOR["ink"]}" font-family="DejaVu Sans">{E(LABELS[status])}</text>'
         )
-    sums = counts(data)
+    unit_width = 660.0 / maximum
     for i, p in enumerate(projects):
-        y = 92 + i * 60
-        items = p["work_items"]
-        n = len(items)
+        y = 88 + i * 110
+        n = len(p["work_items"])
         svg.append(
             f'<text x="12" y="{y + 12}" font-size="19" fill="{COLOR["ink"]}" font-weight="bold" font-family="DejaVu Sans">{E(p.get("chart_label", p["name"]))}</text>'
         )
         xpos = 260.0
-        for s in ORDER:
-            v = sums[p["id"]][s]
-            if not v:
-                continue
-            w = 660 * v / n
-            svg.append(
-                f'<rect x="{xpos:.1f}" y="{y - 7}" width="{w:.1f}" height="32" fill="{COLOR[s]}"/>'
-            )
-            if w > 24:
+        for j, status in enumerate(ORDER):
+            value = sums[p["id"]][status]
+            w = unit_width * value
+            if value:
                 svg.append(
-                    f'<text x="{xpos + w / 2:.1f}" y="{y + 15}" text-anchor="middle" font-size="16" fill="#FFFFFF" font-weight="bold" font-family="DejaVu Sans">{v}</text>'
+                    f'<rect x="{xpos:.2f}" y="{y - 7}" width="{w:.2f}" height="32" fill="{COLOR[status]}"/>'
                 )
+                if w >= 28:
+                    svg.append(
+                        f'<text x="{xpos + w / 2:.2f}" y="{y + 15}" text-anchor="middle" font-size="16" fill="#FFFFFF" font-weight="bold" font-family="DejaVu Sans">{value}</text>'
+                    )
             xpos += w
+            # Minority categories are printed even when the segment is tiny.
+            svg.append(
+                f'<text x="{260 + (j % 3) * 222}" y="{y + 52 + (j // 3) * 27}" font-size="19" fill="{COLOR["ink"]}" font-family="DejaVu Sans">{E(LABELS[status])}: {value}</text>'
+            )
         svg.append(
             f'<text x="945" y="{y + 14}" font-size="16" fill="{COLOR["muted"]}" font-family="DejaVu Sans">{n} items</text>'
         )
@@ -458,7 +472,7 @@ def render_dependency_diagrams(
             + "; arrows are delivery prerequisites, not authorization"
         )
         svg = accessible_dependency_svg(
-            result.stdout, "What must precede delivery?", desc, p["id"]
+            result.stdout, "What must precede delivery?", desc, "dependency-" + p["id"]
         )
         svg_path.write_text(svg, encoding="utf-8")
         diagrams[p["id"]] = svg

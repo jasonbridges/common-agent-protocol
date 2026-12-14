@@ -451,13 +451,19 @@ def check_documents(root: Path, manifest: dict) -> int:
             # Metadata must be a nonempty visible line, not a fenced example.
             visible = visible_markdown(content, strip_inline_code=False)
             for field in FIELDS:
+                # Horizontal-space separators only; bold markers must be paired.
                 pattern = (
-                    r"(?im)^\s*(?:[-*]\s+)?(?:\*\*)?"
+                    r"(?im)^[ \t]*(?:[-*][ \t]+)?"
+                    + r"(?:\*\*"
                     + re.escape(field)
-                    + r"(?:\*\*)?\s*:\s*(?:\*\*)?\s*\S[^\n]*$"
+                    + r":\*\*|"
+                    + re.escape(field)
+                    + r":)[ \t]*(?P<value>[^\r\n]*)$"
                 )
+                values = [m["value"].strip() for m in re.finditer(pattern, visible)]
                 require(
-                    re.search(pattern, visible), f"{path}: missing metadata {field}"
+                    any(value and value.strip("*_ \t" + chr(96)) for value in values),
+                    f"{path}: missing metadata {field}",
                 )
     missing = (indexed - indexes) - index_targets
     require(

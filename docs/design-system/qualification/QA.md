@@ -19,9 +19,33 @@ Every row was opened and inspected as an individual image at both stated widths.
 | Mermaid review sequence | 1070 px / 800 px | Not a print deliverable | Four modeled actors; five message arrows, including one leftward repair request. The pass/fail alternative is explicit. Canvas backplates prevent guard/message text from colliding with unrelated lifelines. Horizontal arrows and vertical lifelines follow sequence notation. Pass. |
 | OpenSCAD plate | 1000 px / 800 px | One A4 landscape CAD page | Projection geometry is retained. Ø4 callout moved to the open left side after inspection found a collision with the height dimension. Width 60, height 36, thickness 3, two holes and 40 mm centre spacing agree with source. Revision, units and model-only state are visible. Pass. |
 
-Chromium 156.0.8078.149 produced eight individual SVG screenshots. [inspect.cjs](inspect.cjs) recorded 96 text-bound observations with zero clipping observations after the final repairs. Bounds checks support the visual review; they do not detect all overlap, semantics or contrast issues. Shared light/dark token contrast checks pass; these particular exports use the light theme.
+Chromium 156.0.8078.149 produced eight individual SVG screenshots for the post-review artifacts. [inspect.cjs](inspect.cjs) recorded 116 text-bound observations with zero clipping observations after the final repairs. Bounds checks support the visual review; they do not detect all overlap, semantics or contrast issues. Shared light/dark token contrast checks pass; these particular exports use the light theme.
 
-The final report has three populated pages with 153, 202 and 226 extracted words. Metadata fields have explicit spacing, short status chips remain intact, project evidence rows remain readable, and the source-versus-live distinction is retained. The CAD PDF has one page with 44 extracted words. The PDF geometry checker found no text outside page bounds. No heading-only page, label collision or clipped text remains in the inspected fixtures.
+The requalified report has three populated pages with 177, 202 and 226 extracted words. Metadata fields have explicit spacing, short status chips remain intact, project evidence rows remain readable, and the source-versus-live distinction is retained. The CAD PDF has one page with 44 extracted words. The PDF geometry checker found no text outside page bounds. No heading-only page, label collision or clipped text remains in the inspected fixtures.
+
+## 2026-12-14 P2 review corrections
+
+At the current post-review renderer source, all five metadata labels require
+nonempty same-line values (paired bold markers or plain labels); empty,
+markup-only and next-line controls fail. The portfolio chart uses one common
+item-width scale for all project rows and prints all five exact status counts
+per project, including zeros and narrow minorities, in its visible rows and
+the standalone SVG accessible description. Dependency SVG identifiers use a
+separate dependency-project namespace, even when a project has the valid
+slug status-chart. Four adversarial regression families cover these cases.
+
+The original chart/report/dependency artifacts and their source hashes were
+superseded by a fresh isolated pinned-runtime render. Its PDF checker reports
+three populated Letter pages (177/202/226 extracted words), no text outside
+page bounds and no tiny-text warnings. The previous per-project normalization
+and invisibly omitted minority values are no longer publication behavior.
+The updated chart and dependency diagram were individually inspected at 800 px:
+the 5-item versus 2-item bars share the same item width, all 5 statuses are
+readable on each row, and the dependency connectors and labels remain clear.
+The full/intrinsic screenshot sweep returned 8 views / 116 text bounds and
+zero clipped text observations. PDF inspection found no tiny-text warnings.
+Independent maintainer review remains pending; author inspection does not
+establish independent acceptance.
 
 ## Replay and defects found
 

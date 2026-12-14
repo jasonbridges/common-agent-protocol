@@ -132,6 +132,33 @@ class DocumentationTests(unittest.TestCase):
         p.write_text(p.read_text().replace("- **Qualification:** Source-only\n", ""))
         self.rejects("missing metadata qualification")
 
+    def test_nonempty_same_line_metadata_value(self):
+        path = self.root / "docs/architecture.md"
+        original = path.read_text()
+        for style in ("bold", "plain"):
+            for value in ("", " ", "**", "_"):
+                with self.subTest(style=style, value=value):
+                    lines = original.splitlines()
+                    for field in verify.FIELDS:
+                        field = field.title()
+                        label = f"**{field}:**" if style == "bold" else f"{field}:"
+                        lines = [
+                            "- " + label + " " + value
+                            if line.startswith(f"- **{field}:**")
+                            else line
+                            for line in lines
+                        ]
+                    changed = "\n".join(lines) + "\n"
+                    path.write_text(changed)
+                    self.rejects("missing metadata")
+        # A value on the following line must not be accepted.
+        path.write_text(
+            original.replace("- **Status:** Accepted", "- Status:\n  Accepted")
+        )
+        self.rejects("missing metadata status")
+        path.write_text(original)
+        self.assertEqual((2, 1), self.run_check())
+
     def test_broken_links_anchors_and_index(self):
         p = self.root / "docs/INDEX.md"
         p.write_text("# Documentation\n\n[Bad](missing.md)\n")

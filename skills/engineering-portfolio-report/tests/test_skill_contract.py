@@ -88,6 +88,56 @@ class SkillContractTests(unittest.TestCase):
             self.assertIn("In flight", svg)
             self.assertIn('role="img"', svg)
 
+    def test_common_item_scale_and_small_status_count(self) -> None:
+        import re
+        from xml.etree import ElementTree as ET
+
+        data = copy.deepcopy(self.data)
+        template = copy.deepcopy(data["projects"][0]["work_items"][0])
+        cohort = data["projects"][0]
+        cohort["work_items"] = []
+        for i in range(75):
+            item = copy.deepcopy(template)
+            item["id"] = f"item-{i:03d}"
+            item["status"] = "blocked" if i == 74 else "in_flight"
+            cohort["work_items"].append(item)
+        svg = chart_svg(data)
+        root = ET.fromstring(svg)
+        desc = root.find("{http://www.w3.org/2000/svg}desc").text
+        self.assertIn("Blocked 1", desc)
+        self.assertIn("In flight 74", desc)
+        self.assertIn("Blocked: 1", svg)
+        self.assertIn("Complete: 0", svg)
+        rects = [
+            float(v)
+            for v in re.findall(r'<rect x="[0-9.]+" y="81" width="([0-9.]+)"', svg)
+        ]
+        self.assertEqual(len(rects), 2)
+        self.assertAlmostEqual(rects[0] / rects[1], 74.0, delta=0.1)
+        self.assertIn("Common count scale", desc)
+
+    def test_reserved_slug_does_not_duplicate_svg_ids(self) -> None:
+        import re
+        import shutil
+        import tempfile
+
+        data = copy.deepcopy(self.data)
+        data["projects"][0]["id"] = "status-chart"
+        if shutil.which("dot") is None:
+            self.skipTest("Graphviz unavailable")
+        with tempfile.TemporaryDirectory() as work:
+            diagrams = render_dependency_diagrams(
+                data, Path(work) / "report.html", graphviz_version()
+            )
+            self.assertIn("status-chart", diagrams)
+            self.assertIn(
+                'id="dependency-status-chart-title"', diagrams["status-chart"]
+            )
+            ids = re.findall(
+                r'\bid="([^"]+)"', diagrams["status-chart"] + chart_svg(data)
+            )
+            self.assertEqual(len(ids), len(set(ids)))
+
     def test_unpinned_dependency_render_is_not_executed(self) -> None:
         from unittest.mock import patch
 
@@ -328,8 +378,8 @@ class SkillContractTests(unittest.TestCase):
             )
             ids = re.findall(r'\bid="([^"]+)"', render_html(data, diagrams=diagrams))
             self.assertEqual(len(ids), len(set(ids)))
-            self.assertIn("project-orion-title", ids)
-            self.assertIn("project-atlas-title", ids)
+            self.assertIn("dependency-project-orion-title", ids)
+            self.assertIn("dependency-project-atlas-title", ids)
 
     def test_actual_graphviz_segments_and_ports_are_normal(self) -> None:
         import re
