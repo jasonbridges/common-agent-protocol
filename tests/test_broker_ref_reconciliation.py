@@ -24,6 +24,7 @@ broker = harness.broker
 BRANCH = "work/issue-362"
 OLD, NEW, OTHER = "f" * 40, "e" * 40, "1" * 40
 TREE = "d" * 40
+PARENT_TREE = "c" * 40
 
 
 class TestClientBudget(unittest.TestCase):
@@ -99,6 +100,52 @@ class TestClientBudget(unittest.TestCase):
         self.assertEqual(self.open.call_count, 4)
         self.pause.assert_not_called()
 
+    def test_deadline_covers_response_read_and_does_not_reissue_writes(self):
+        for method in ("GET", "PATCH"):
+            with self.subTest(method=method):
+                self.open.reset_mock()
+                self.open.side_effect = [io.BytesIO(b'{"ok":true}')]
+                before = broker.signal.getsignal(broker.signal.SIGALRM)
+                with (
+                    patch.object(broker.time, "monotonic", side_effect=[10.0, 40.1]),
+                    self.assertRaisesRegex(broker.BrokerError, "deadline"),
+                ):
+                    self.api.call(method, "/test")
+                self.assertIs(broker.signal.getsignal(broker.signal.SIGALRM), before)
+                self.assertEqual(
+                    broker.signal.getitimer(broker.signal.ITIMER_REAL), (0.0, 0.0)
+                )
+                self.open.assert_called_once()
+        self.pause.assert_not_called()
+
+    def test_timer_interrupts_a_nonreturning_body_and_restores_handler(self):
+        before = broker.signal.getsignal(broker.signal.SIGALRM)
+
+        class SlowBody(io.BytesIO):
+            def read(self, *args):
+                handler = broker.signal.getsignal(broker.signal.SIGALRM)
+                assert callable(handler)
+                handler(broker.signal.SIGALRM, None)
+                raise AssertionError("deadline was not enforced")
+
+        self.open.side_effect = [SlowBody()]
+        with self.assertRaisesRegex(broker.BrokerError, "deadline"):
+            self.api.get("/pulls/99")
+        self.open.assert_called_once()
+        self.pause.assert_not_called()
+        self.assertIs(broker.signal.getsignal(broker.signal.SIGALRM), before)
+        self.assertEqual(broker.signal.getitimer(broker.signal.ITIMER_REAL), (0.0, 0.0))
+
+    def test_does_not_replace_existing_timer_or_use_unbounded_transport(self):
+        with (
+            patch.object(broker.signal, "getitimer", return_value=(1.0, 0.0)),
+            patch.object(broker.signal, "setitimer") as timer,
+            self.assertRaisesRegex(broker.BrokerError, "deadline timer"),
+        ):
+            self.api.get("/pulls/99")
+        timer.assert_not_called()
+        self.open.assert_not_called()
+
 
 class RefAPI(harness.FakeGH):
     """Script the observations after PATCH, independently of the ref stored by FakeGH."""
@@ -118,7 +165,8 @@ class RefAPI(harness.FakeGH):
                 "sha": NEW,
                 "repo": {"full_name": broker.get_repo()},
             },
-            "base": {"ref": "main"},
+            "base": {"ref": "main", "repo": {"full_name": broker.get_repo()}},
+            "user": {"login": broker.get_bot_name(), "type": "Bot"},
         }
         self.commit = {
             "sha": NEW,
@@ -135,10 +183,16 @@ class RefAPI(harness.FakeGH):
                     "email": broker.get_bot_email(),
                 },
             },
-            "files": [
+        }
+        self.parent_tree = {"sha": PARENT_TREE, "truncated": False, "tree": []}
+        self.tree = {
+            "sha": TREE,
+            "truncated": False,
+            "tree": [
                 {
-                    "filename": "deploy/manifest.json",
-                    "status": "modified",
+                    "path": "deploy/manifest.json",
+                    "mode": "100644",
+                    "type": "blob",
                     "sha": harness.TEST_SHA,
                 }
             ],
@@ -166,9 +220,19 @@ class RefAPI(harness.FakeGH):
         return reply
 
     def get(self, path, allow_404=False):
-        if path == f"/commits/{NEW}?per_page=100":
+        if path == f"/git/commits/{NEW}":
             self.reads.append("commit")
-            return self.commit
+            return {
+                "sha": self.commit["sha"],
+                "parents": self.commit["parents"],
+                **self.commit["commit"],
+            }
+        if path == f"/git/trees/{PARENT_TREE}?recursive=1":
+            self.reads.append("parent-tree")
+            return self.parent_tree
+        if path == f"/git/trees/{TREE}?recursive=1":
+            self.reads.append("candidate-tree")
+            return self.tree
         if path == "/pulls/99":
             self.reads.append("pr")
             return self.pr
@@ -229,7 +293,8 @@ class TestReconciliation(unittest.TestCase):
                 self.assertIn(NEW, api.update())
                 self.assertEqual(
                     api.reads,
-                    ["ref"] * (len(observations) - 1) + ["commit", "pr", "ref"],
+                    ["ref"] * (len(observations) - 1)
+                    + ["commit", "parent-tree", "candidate-tree", "pr", "ref"],
                 )
                 self.check_writes(api, success=True)
 
@@ -253,7 +318,10 @@ class TestReconciliation(unittest.TestCase):
         api = RefAPI([OLD, NEW, OTHER])
         with self.assertRaisesRegex(broker.BrokerError, "unconfirmed"):
             api.update()
-        self.assertEqual(api.reads, ["ref", "ref", "commit", "pr", "ref"])
+        self.assertEqual(
+            api.reads,
+            ["ref", "ref", "commit", "parent-tree", "candidate-tree", "pr", "ref"],
+        )
         self.check_writes(api, success=False)
 
     def test_reject_incomplete_or_contradictory_commit_and_pr_evidence(self):
@@ -267,11 +335,13 @@ class TestReconciliation(unittest.TestCase):
             lambda a: a.commit["commit"]["committer"].update(
                 email="someone@example.org"
             ),
-            lambda a: a.commit["files"].clear(),
-            lambda a: a.commit["files"][0].update(sha=OTHER),
-            lambda a: a.commit["files"][0].update(filename="unexpected"),
-            lambda a: a.commit["files"][0].update(status="removed"),
+            lambda a: a.tree["tree"].clear(),
+            lambda a: a.tree["tree"][0].update(sha=OTHER),
+            lambda a: a.tree["tree"][0].update(path="unexpected"),
+            lambda a: a.tree["tree"][0].update(type="tree"),
             lambda a: a.pr.update(state="closed"),
+            lambda a: a.pr["user"].update(login="other"),
+            lambda a: a.pr["base"]["repo"].update(full_name="other/repo"),
             lambda a: a.pr.update(body="Closes #363"),
             lambda a: a.pr.update(number=100),
             lambda a: a.pr["head"].update(sha=OLD),
@@ -284,6 +354,109 @@ class TestReconciliation(unittest.TestCase):
                 with self.assertRaisesRegex(broker.BrokerError, "unconfirmed"):
                     api.update()
                 self.check_writes(api, success=False)
+
+    def test_real_transport_timeout_incomplete_or_malformed_patch_reconciles_without_replay(
+        self,
+    ):
+        class LostBody(io.BytesIO):
+            def read(self, *args):
+                if problem is TimeoutError:
+                    raise TimeoutError()
+                if problem is http.client.IncompleteRead:
+                    raise http.client.IncompleteRead(b"partial")
+                return b"{"
+
+        for problem in (TimeoutError, http.client.IncompleteRead, ValueError):
+            for stale in (False, True):
+                with self.subTest(problem=problem, stale=stale):
+                    api = RefAPI([OLD, OLD, OLD] if stale else [OLD, NEW, NEW])
+                    real = broker.GH("offline")
+                    apply = api.patch
+
+                    def store_then_lose(path, data, apply=apply, real=real):
+                        reply = apply(path, data)
+                        if path.startswith("/git/refs/"):
+                            return real.patch(path, data)
+                        return reply
+
+                    with (
+                        patch.object(api, "patch", store_then_lose),
+                        patch.object(
+                            broker.urllib.request, "urlopen", return_value=LostBody()
+                        ) as send,
+                    ):
+                        if stale:
+                            with self.assertRaisesRegex(broker.BrokerError, "unknown"):
+                                api.update()
+                        else:
+                            self.assertIn(NEW, api.update())
+                    self.assertEqual(send.call_count, 1)
+                    self.assertEqual(send.call_args.args[0].get_method(), "PATCH")
+                    self.check_writes(api, success=not stale)
+
+    def test_complete_trees_verify_no_op_executable_and_rename_without_diff_rows(self):
+        old_path, new_path = "deploy/before.json", "deploy/manifest.json"
+        blob = harness.TEST_SHA
+        for before, files, mode in (
+            (new_path, (broker.File(new_path, blob),), "100644"),
+            (new_path, (broker.File(new_path, blob, "100755"),), "100755"),
+            (
+                old_path,
+                (broker.File(old_path, None), broker.File(new_path, blob)),
+                "100644",
+            ),
+        ):
+            with self.subTest(before=before, mode=mode):
+                api = RefAPI([OLD, NEW, NEW], lose_response=True)
+                api.parent_tree["tree"].append(
+                    {"path": before, "mode": "100644", "type": "blob", "sha": blob}
+                )
+                api.tree["tree"][0]["mode"] = mode
+                proof = broker.RefEvidence(
+                    OLD,
+                    PARENT_TREE,
+                    TREE,
+                    api.commit["commit"]["message"],
+                    files,
+                    362,
+                    99,
+                )
+                broker._advance_ref_idempotent(api, BRANCH, NEW, evidence=proof)
+                self.assertEqual(
+                    api.reads,
+                    [
+                        "ref",
+                        "ref",
+                        "commit",
+                        "parent-tree",
+                        "candidate-tree",
+                        "pr",
+                        "ref",
+                    ],
+                )
+                self.assertEqual(len(api.patches), 1)
+
+    def test_undeclared_changes_incomplete_trees_and_wrong_modes_are_unknown(self):
+        for edit in (
+            lambda api: api.parent_tree.update(truncated=True),
+            lambda api: api.tree.update(truncated=None),
+            lambda api: api.tree.update(sha=OTHER),
+            lambda api: api.parent_tree.update(sha=OTHER),
+            lambda api: api.tree["tree"][0].update(mode="100755"),
+            lambda api: api.tree["tree"][0].update(type="commit"),
+            lambda api: api.tree["tree"].append(dict(api.tree["tree"][0])),
+            lambda api: api.tree["tree"].append(
+                dict(api.tree["tree"][0], path="extra")
+            ),
+            lambda api: api.parent_tree["tree"].append(
+                dict(api.tree["tree"][0], path="lost")
+            ),
+        ):
+            api = RefAPI([NEW], lose_response=True)
+            edit(api)
+            with self.assertRaisesRegex(broker.BrokerError, "unknown"):
+                api.update()
+            self.check_writes(api, success=False)
 
     def test_initial_and_resume_confirm_the_commit_before_opening_a_pr(self):
         for resume in (False, True):
@@ -319,7 +492,8 @@ class TestReconciliation(unittest.TestCase):
                 broker.execute_command(api, cmd, materialized)
                 self.assertEqual(
                     api.reads,
-                    ["ref", "ref", "commit", "ref"] + (["ref"] if resume else []),
+                    ["ref", "ref", "commit", "parent-tree", "candidate-tree", "ref"]
+                    + (["ref"] if resume else []),
                 )
                 self.assertEqual(sum(path == "/pulls" for path, _ in api.posts), 1)
                 self.assertEqual(

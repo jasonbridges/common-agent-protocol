@@ -201,7 +201,9 @@ For an advanced partial branch, the broker verifies the branch is exactly one co
 ### Ambiguous API results and bounded retry
 
 The broker retries a transient GitHub API GET at most once, with a 250 ms pause, within its original
-30-second request budget. Each client can spend at most three such retries. Temporary DNS failures,
+30-second wall-clock budget. The Linux CLI bounds connection, body reads, decoding and the retry
+with one real-time alarm. It restores the previous handler and refuses to displace an active timer.
+A late response is unconfirmed. Each client can spend at most three such retries. Temporary DNS failures,
 disconnects, timeouts and incomplete reads qualify. HTTP denials, malformed JSON and TLS validation
 failures do not. The HTTP client never replays a write. The separate content-addressed blob creator
 can retry identical bytes once and must verify the returned blob ID.
@@ -209,8 +211,12 @@ can retry identical bytes once and must verify the returned blob ID.
 Initial work, resume and update send **one** non-forced ref PATCH. If the old head is still visible,
 the broker waits 250 ms and then 500 ms for at most two more read-only observations. It stops on a
 competing or missing head. After an ambiguous response or a delayed match it checks the candidate
-commit's parent, message, submitted tree ID, changed paths, blob IDs and bot identities. An update
-also requires the canonical PR to point at the candidate. A final ref read must still match.
+commit's parent, message, submitted tree ID and bot identities. It applies the original manifest to
+the complete parent tree and compares the result with the complete candidate tree, including paths,
+object types, IDs and modes. This accepts unchanged entries, executable-bit changes and paired
+delete/add renames independently of GitHub's diff display. A truncated tree or an extra change
+leaves the outcome unknown. An update also requires the canonical bot PR to point at the candidate.
+A final ref read must still match.
 
 If confirmation fails, inspect the previous head, candidate, expected tree, current branch and PR.
 Keep the claim intact. An unconfirmed outcome does not authorize a retry. A coordinator must resolve

@@ -18,6 +18,7 @@ import http.client
 import json
 import os
 import re
+import signal
 import socket
 import sys
 import time
@@ -322,6 +323,33 @@ class V2Command:
 Command = Request | V2Command
 
 
+@contextlib.contextmanager
+def _request_deadline():
+    """The Linux broker CLI owns the main thread and must not displace an existing timer."""
+    if not hasattr(signal, "setitimer") or signal.getitimer(signal.ITIMER_REAL) != (
+        0.0,
+        0.0,
+    ):
+        raise BrokerError("Cannot reserve an API deadline timer")
+
+    def expire(_signum: int, _frame: Any) -> None:
+        raise BrokerError("GitHub API request deadline expired")
+
+    try:
+        previous = signal.signal(signal.SIGALRM, expire)
+    except ValueError as exc:
+        raise BrokerError("The broker client requires the main thread") from exc
+    try:
+        deadline = time.monotonic() + 30
+        signal.setitimer(signal.ITIMER_REAL, 30.0)
+        yield deadline
+        if time.monotonic() >= deadline:
+            raise BrokerError("GitHub API request deadline expired")
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+
+
 class GH:
     def __init__(self, token: str):
         if not token:
@@ -333,71 +361,76 @@ class GH:
     def call(
         self, method: str, path: str, payload: Any = None, allow_404: bool = False
     ) -> Any:
-        url = path if path.startswith("https://") else self.root + path
-        data = (
-            None
-            if payload is None
-            else json.dumps(payload, separators=(",", ":")).encode()
-        )
-        headers = {
-            "Accept": "application/vnd.github+json",
-            "Authorization": f"Bearer {self.token}",
-            "X-GitHub-Api-Version": "2022-11-28",
-            "User-Agent": f"{get_repo().split('/')[-1]}-agent-command-broker",
-        }
-        if data is not None:
-            headers["Content-Type"] = "application/json"
-        # Only GET can retry, once per request and at most three times per client.
-        # A lost write response needs operation-specific evidence, never generic replay.
-        deadline = time.monotonic() + 30
-        retry = method == "GET"
-        timeout = 30.0
-        while True:
-            try:
-                request = urllib.request.Request(
-                    url, data=data, headers=headers, method=method
-                )
-                with urllib.request.urlopen(request, timeout=timeout) as response:
-                    raw = response.read()
-                    return None if not raw else json.loads(raw)
-            except urllib.error.HTTPError as exc:
-                with exc:
-                    if allow_404 and exc.code == 404:
-                        return None
-                    try:
-                        detail = exc.read(1500).decode(errors="replace")
-                    except (OSError, http.client.HTTPException):
-                        detail = "unavailable response body"
-                raise BrokerError(
-                    f"GitHub API {exc.code} for {method} {path}: {detail}"
-                ) from exc
-            except (OSError, http.client.HTTPException) as exc:
-                cause = exc.reason if isinstance(exc, urllib.error.URLError) else exc
-                transient = isinstance(
-                    cause, (TimeoutError, ConnectionError, http.client.IncompleteRead)
-                )
-                if isinstance(cause, socket.gaierror):
-                    transient = cause.errno in {
-                        socket.EAI_AGAIN,
-                        getattr(socket, "EAI_NODATA", None),
-                    }
-                if not (
-                    retry
-                    and transient
-                    and getattr(self, "read_retries_left", 0) > 0
-                    and time.monotonic() + 0.25 < deadline
-                ):
+        with _request_deadline() as deadline:
+            url = path if path.startswith("https://") else self.root + path
+            data = (
+                None
+                if payload is None
+                else json.dumps(payload, separators=(",", ":")).encode()
+            )
+            headers = {
+                "Accept": "application/vnd.github+json",
+                "Authorization": f"Bearer {self.token}",
+                "X-GitHub-Api-Version": "2022-11-28",
+                "User-Agent": f"{get_repo().split('/')[-1]}-agent-command-broker",
+            }
+            if data is not None:
+                headers["Content-Type"] = "application/json"
+            # Only GET can retry, once per request and at most three times per client.
+            # A lost write response needs operation-specific evidence, never generic replay.
+            retry = method == "GET"
+            timeout = 30.0
+            while True:
+                try:
+                    request = urllib.request.Request(
+                        url, data=data, headers=headers, method=method
+                    )
+                    with urllib.request.urlopen(request, timeout=timeout) as response:
+                        raw = response.read()
+                        return None if not raw else json.loads(raw)
+                except urllib.error.HTTPError as exc:
+                    with exc:
+                        if allow_404 and exc.code == 404:
+                            return None
+                        try:
+                            detail = exc.read(1500).decode(errors="replace")
+                        except (OSError, http.client.HTTPException):
+                            detail = "unavailable response body"
                     raise BrokerError(
-                        f"GitHub API {method} transport failed ({type(cause).__name__})"
+                        f"GitHub API {exc.code} for {method} {path}: {detail}"
                     ) from exc
-                self.read_retries_left -= 1
-                retry = False
-                time.sleep(0.25)
-                timeout = deadline - time.monotonic()
-                if timeout <= 0:
-                    raise BrokerError("GitHub API read retry deadline expired") from exc
-            except ValueError as exc:
-                raise BrokerError(f"Invalid GitHub API {method} response") from exc
+                except (OSError, http.client.HTTPException) as exc:
+                    cause = (
+                        exc.reason if isinstance(exc, urllib.error.URLError) else exc
+                    )
+                    transient = isinstance(
+                        cause,
+                        (TimeoutError, ConnectionError, http.client.IncompleteRead),
+                    )
+                    if isinstance(cause, socket.gaierror):
+                        transient = cause.errno in {
+                            socket.EAI_AGAIN,
+                            getattr(socket, "EAI_NODATA", None),
+                        }
+                    if not (
+                        retry
+                        and transient
+                        and getattr(self, "read_retries_left", 0) > 0
+                        and time.monotonic() + 0.25 < deadline
+                    ):
+                        raise BrokerError(
+                            f"GitHub API {method} transport failed ({type(cause).__name__})"
+                        ) from exc
+                    self.read_retries_left -= 1
+                    retry = False
+                    time.sleep(0.25)
+                    timeout = deadline - time.monotonic()
+                    if timeout <= 0:
+                        raise BrokerError(
+                            "GitHub API read retry deadline expired"
+                        ) from exc
+                except ValueError as exc:
+                    raise BrokerError(f"Invalid GitHub API {method} response") from exc
 
     def get(self, path: str, allow_404: bool = False) -> Any:
         return self.call("GET", path, allow_404=allow_404)
@@ -1365,6 +1398,7 @@ class RefEvidence:
     """The exact commit we submitted, independent of the later branch observation."""
 
     parent: str
+    parent_tree: str
     tree: str
     message: str
     files: tuple[File, ...]
@@ -1387,27 +1421,65 @@ def _read_updated_ref(
     return observed, True
 
 
+def _evidence_tree(gh: GH, oid: str) -> dict[str, tuple[str, str, str]]:
+    """Read complete immutable entries. A compare view may collapse renames or omit no-ops."""
+    if not isinstance(oid, str) or not SHA_RE.fullmatch(oid):
+        raise BrokerError("Invalid evidence tree ID")
+    tree = gh.get(f"/git/trees/{oid}?recursive=1")
+    if (
+        not isinstance(tree, dict)
+        or tree.get("sha") != oid
+        or tree.get("truncated") is not False
+        or not isinstance(tree.get("tree"), list)
+        or len(tree["tree"]) > 100_000
+    ):
+        raise BrokerError("Incomplete evidence tree")
+    entries = {}
+    seen = set()
+    for row in tree["tree"]:
+        if not isinstance(row, dict):
+            raise BrokerError("Malformed tree entry")
+        path, mode, kind, sha = (row.get(k) for k in ("path", "mode", "type", "sha"))
+        if (
+            not isinstance(path, str)
+            or not path
+            or path in seen
+            or not isinstance(sha, str)
+            or not SHA_RE.fullmatch(sha)
+            or (mode, kind)
+            not in (
+                ("040000", "tree"),
+                ("100644", "blob"),
+                ("100755", "blob"),
+                ("120000", "blob"),
+                ("160000", "commit"),
+            )
+        ):
+            raise BrokerError("Invalid or duplicate evidence entry")
+        seen.add(path)
+        if kind != "tree":
+            entries[path] = (mode, kind, sha)
+    return entries
+
+
 def _verify_ref_evidence(gh: GH, branch: str, sha: str, expected: RefEvidence) -> None:
-    # The broker permits at most 64 files. One page must account for every entry.
-    commit = gh.get(f"/commits/{sha}?per_page=100")
+    commit = gh.get(f"/git/commits/{sha}")
     if not isinstance(commit, dict) or commit.get("sha") != sha:
         raise BrokerError("Wrong candidate commit")
     parents = commit.get("parents")
-    detail = commit.get("commit")
     if (
         not isinstance(parents, list)
         or len(parents) != 1
         or not isinstance(parents[0], dict)
         or parents[0].get("sha") != expected.parent
-        or not isinstance(detail, dict)
-        or detail.get("message") != expected.message
-        or (detail.get("tree") or {}).get("sha") != expected.tree
+        or commit.get("message") != expected.message
+        or (commit.get("tree") or {}).get("sha") != expected.tree
     ):
         raise BrokerError(
             "Candidate commit does not match the submitted parent, tree or message"
         )
     for role in ("author", "committer"):
-        person = detail.get(role)
+        person = commit.get(role)
         if (
             not isinstance(person, dict)
             or person.get("name") != get_bot_name()
@@ -1415,21 +1487,17 @@ def _verify_ref_evidence(gh: GH, branch: str, sha: str, expected: RefEvidence) -
         ):
             raise BrokerError("Candidate commit identity mismatch")
 
-    files = commit.get("files")
-    if not isinstance(files, list) or len(files) != len(expected.files):
-        raise BrokerError("Incomplete changed-file evidence")
-    remaining = {file.path: file.sha for file in expected.files}
-    for row in files:
-        if not isinstance(row, dict) or row.get("filename") not in remaining:
-            raise BrokerError("Unexpected changed path")
-        blob = remaining.pop(row["filename"])
-        if blob is None:
-            if row.get("status") != "removed":
-                raise BrokerError("Expected a deletion")
-        elif row.get("status") not in {"added", "modified"} or row.get("sha") != blob:
-            raise BrokerError("Unexpected changed blob")
-    if remaining:
-        raise BrokerError("Missing changed path")
+    # Apply the exact submitted delta to the parent tree used at creation. This
+    # accounts for every unchanged file, executable bit, deletion and rename.
+    intended = _evidence_tree(gh, expected.parent_tree)
+    for file in expected.files:
+        if file.sha is None:
+            if intended.pop(file.path, None) is None:
+                raise BrokerError("Unconfirmed deletion")
+        else:
+            intended[file.path] = (file.mode, "blob", file.sha)
+    if _evidence_tree(gh, expected.tree) != intended:
+        raise BrokerError("Candidate tree differs from the submitted manifest")
     if expected.pr_number is not None:
         pr = gh.get(f"/pulls/{expected.pr_number}")
         if (
@@ -1438,6 +1506,9 @@ def _verify_ref_evidence(gh: GH, branch: str, sha: str, expected: RefEvidence) -
             or pr.get("number") != expected.pr_number
             or not _pr_maps_issue(pr, expected.issue, branch)
             or pr["head"].get("sha") != sha
+            or (pr["base"].get("repo") or {}).get("full_name") != get_repo()
+            or (pr.get("user") or {}).get("type") != "Bot"
+            or (pr.get("user") or {}).get("login") != get_bot_name()
         ):
             raise BrokerError("Canonical PR has not confirmed the candidate commit")
     if gh.branch_sha(branch) != sha:
@@ -1556,7 +1627,7 @@ def _create_initial_commit(gh: GH, req: Request) -> tuple[str, RefEvidence]:
     if not SHA_RE.fullmatch(sha):
         raise BrokerError("GitHub returned malformed commit SHA")
     return sha, RefEvidence(
-        req.base_sha, tree["sha"], req.message, req.files, req.issue
+        req.base_sha, base_tree, tree["sha"], req.message, req.files, req.issue
     )
 
 
@@ -1890,6 +1961,7 @@ def _work_update_commit(
         raise BrokerError("GitHub returned malformed work.update commit SHA")
     return sha, RefEvidence(
         expected_head,
+        base_tree,
         tree["sha"],
         cmd.payload["commit_message"],
         files,
