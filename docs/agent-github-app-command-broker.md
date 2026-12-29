@@ -195,8 +195,8 @@ the canonical branch in this repository, verifies that it targets `main` and che
 head and branch tip. GitHub supplies the node ID. The caller cannot provide a branch, node ID or query.
 A PR already in the requested stage needs no write.
 
-Promotion checks the complete changed paths and commit identities, the issue claim and scope, open PR
-collisions and milestone parity. Returning to draft still verifies the target and head, even if a
+Promotion checks every changed path, both sides of a rename, commit identities, the issue claim and
+scope, open PR collisions and milestone parity. Returning to draft still verifies the target and head, even if a
 technical check has failed. Updating code or recovering an existing PR never changes its stage.
 
 A newly ready PR triggers a request for the configured owner's review. Check the request separately

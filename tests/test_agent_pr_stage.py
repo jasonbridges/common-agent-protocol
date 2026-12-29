@@ -74,6 +74,7 @@ class StageAPI:
         }
         self.branch_head = HEAD
         self.files = {"src/a.py"}
+        self.file_rows = None
         self.commits = [
             {"sha": HEAD, "commit": {"author": dict(BOT), "committer": dict(BOT)}}
         ]
@@ -132,6 +133,10 @@ class StageAPI:
     def pages(self, path):
         if path == "/pulls?state=open":
             return deepcopy([self.pr, *self.others])
+        if path in ("/pulls/99/files", "/pulls/100/files"):
+            if self.file_rows is not None:
+                return deepcopy(self.file_rows)
+            return [{"filename": path, "status": "modified"} for path in self.files]
         if path == "/pulls/99/commits":
             return deepcopy(self.commits)
         raise AssertionError(path)
@@ -141,10 +146,7 @@ class StageAPI:
             return self.branch_head
         raise AssertionError(branch)
 
-    def pull_files(self, number):
-        if number in (99, 100):
-            return self.files.copy()
-        raise AssertionError(number)
+    pull_files = broker.GH.pull_files
 
     def post(self, path, payload):
         self.posts.append((path, deepcopy(payload)))
@@ -304,12 +306,42 @@ class TestStageCommands(unittest.TestCase):
                 api.execute(api.prepare("pr.mark_draft"))
                 self.assertIs(api.pr["draft"], True)
 
+    def test_rename_requires_both_paths_and_counts_as_one_file(self):
+        api = StageAPI()
+        rename = {
+            "filename": "src/a.py",
+            "status": "renamed",
+            "previous_filename": "src/old.py",
+        }
+        api.file_rows = [rename]
+        with self.assertRaisesRegex(broker.BrokerError, "scope"):
+            api.prepare()
+        api.source["body"] = api.source["body"].replace("src/a.py", "src/**")
+        api.execute(api.prepare())
+        self.assertIs(api.pr["draft"], False)
+        self.assertEqual(api.pull_files(99), {"src/a.py", "src/old.py"})
+
+    def test_incomplete_or_duplicate_file_rows_stop_promotion(self):
+        row = {"filename": "src/a.py", "status": "modified"}
+        for rows in (
+            [row, row],
+            [row, None],
+            [row | {"status": "renamed"}],
+            [{"filename": []}],
+        ):
+            with self.subTest(rows=rows):
+                api = StageAPI()
+                api.file_rows = rows
+                with self.assertRaises(broker.BrokerError):
+                    api.prepare()
+                self.assertEqual(api.posts, [])
+
     def test_branch_or_metadata_can_move_during_scope_check(self):
         for field in ("branch", "scope", "pr", "comment"):
             api = StageAPI()
             saved = api.prepare()
 
-            def during_check(number, api=api, field=field):
+            def during_check(number, *, expected_count, api=api, field=field):
                 if field == "branch":
                     api.branch_head = "1" * 40
                 elif field == "scope":

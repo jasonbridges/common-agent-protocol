@@ -431,12 +431,23 @@ class GH:
             raise BrokerError(f"Invalid milestone #{number} response")
         return row
 
-    def pull_files(self, n: int) -> set[str]:
-        return {
-            r["filename"]
-            for r in self.pages(f"/pulls/{n}/files")
-            if isinstance(r, dict) and r.get("filename")
-        }
+    def pull_files(self, n: int, *, expected_count: int | None = None) -> set[str]:
+        """Count GitHub rows before expanding a rename into both affected paths."""
+        names: set[str] = set()
+        previous: set[str] = set()
+        for row in self.pages(f"/pulls/{n}/files"):
+            name = row.get("filename") if isinstance(row, dict) else None
+            if not isinstance(name, str) or not name or name in names:
+                raise BrokerError("Malformed or duplicate PR file")
+            names.add(name)
+            if row.get("status") == "renamed":
+                old = row.get("previous_filename")
+                if not isinstance(old, str) or not old or old == name:
+                    raise BrokerError("Incomplete PR rename")
+                previous.add(old)
+        if expected_count is not None and len(names) != expected_count:
+            raise BrokerError("Incomplete PR file list")
+        return names | previous
 
 
 def bounded(value: Any, name: str, limit: int) -> str:
@@ -1874,13 +1885,9 @@ def _validate_stage_promotion(
     gh: GH, cmd: V2Command, pr: dict[str, Any], branch: str
 ) -> None:
     number = pr["number"]
-    files = gh.pull_files(number)
-    if (
-        not files
-        or type(pr.get("changed_files")) is not int
-        or len(files) != pr["changed_files"]
-    ):
+    if type(pr.get("changed_files")) is not int or pr["changed_files"] <= 0:
         raise BrokerError("Incomplete PR file list")
+    files = gh.pull_files(number, expected_count=pr["changed_files"])
     if type(pr.get("commits")) is not int or not _commits_are_bot_authored(
         gh,
         number,
