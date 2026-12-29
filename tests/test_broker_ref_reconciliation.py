@@ -51,6 +51,19 @@ class TestClientBudget(unittest.TestCase):
                 self.assertEqual(second.args[0].get_method(), "GET")
                 self.assertLessEqual(second.kwargs["timeout"], first.kwargs["timeout"])
 
+    def test_ambiguous_and_non_json_fields_cannot_identify_objects(self):
+        for raw in (
+            b'{"sha":"wrong","sha":"right"}',
+            b'{"tree":{"sha":"a","sha":"b"}}',
+            b'{"age":NaN}',
+        ):
+            with self.subTest(raw=raw):
+                self.open.side_effect = [io.BytesIO(raw)]
+                with self.assertRaisesRegex(broker.BrokerError, "Invalid GitHub API"):
+                    self.api.get("/git/commits/" + OLD)
+        self.assertEqual(self.open.call_count, 3)
+        self.pause.assert_not_called()
+
     def test_client_budget_is_shared_across_requests(self):
         self.open.side_effect = http.client.RemoteDisconnected("gone")
         for _ in range(5):
@@ -198,6 +211,16 @@ class RefAPI(harness.FakeGH):
             ],
         }
 
+        self.directory = {
+            "path": "deploy",
+            "type": "tree",
+            "mode": "040000",
+            "sha": "a" * 40,
+        }
+        self.tree["tree"].append(dict(self.directory))
+        self.parent_override = {}
+        self.recheck_override = {}
+
     def branch_sha(self, branch):
         if not self.after_write:
             return super().branch_sha(branch)
@@ -226,6 +249,13 @@ class RefAPI(harness.FakeGH):
                 "sha": self.commit["sha"],
                 "parents": self.commit["parents"],
                 **self.commit["commit"],
+            }
+        if path.startswith("/git/commits/"):
+            if self.after_write:
+                self.reads.append("parent")
+            return {
+                **super().get(path, allow_404),
+                **(self.recheck_override if self.after_write else self.parent_override),
             }
         if path == f"/git/trees/{PARENT_TREE}?recursive=1":
             self.reads.append("parent-tree")
@@ -275,6 +305,61 @@ class TestReconciliation(unittest.TestCase):
             sum(path == "/issues/362/comments" for path, _ in api.posts), int(success)
         )
 
+    def test_creation_requires_exact_parent_and_well_formed_tree_before_writes(self):
+        for wrong in (
+            {"sha": OTHER, "tree": {"sha": OTHER}},
+            {"sha": None},
+            {"tree": None},
+            {"tree": {"sha": "bad"}},
+        ):
+            for initial in (True, False):
+                with self.subTest(initial=initial, wrong=wrong):
+                    api = RefAPI([])
+                    api.parent_override = wrong
+                    with self.assertRaisesRegex(broker.BrokerError, "parent"):
+                        if initial:
+                            broker._create_initial_commit(
+                                api, broker.from_event(harness.event())
+                            )
+                        else:
+                            api.update()
+                    self.assertFalse(api.after_write)
+                    self.assertFalse(
+                        any(
+                            path in {"/git/trees", "/git/commits"}
+                            for path, _ in api.posts
+                        )
+                    )
+
+    def test_wrong_parent_or_unrelated_inherited_tree_cannot_confirm_a_write(self):
+        for before, after in (
+            ({}, {"sha": OTHER}),
+            ({}, {"tree": {"sha": OTHER}}),
+            ({}, {"tree": {}}),
+            ({"tree": {"sha": OTHER}}, {}),
+        ):
+            with self.subTest(before=before, after=after):
+                api = RefAPI([NEW], lose_response=True)
+                api.parent_override = before
+                api.recheck_override = after
+                with self.assertRaisesRegex(broker.BrokerError, "unknown"):
+                    api.update()
+                self.check_writes(api, success=False)
+                self.assertEqual(api.reads, ["ref", "commit", "parent"])
+
+    def test_empty_missing_and_conflicting_directories_are_unconfirmed(self):
+        for mutate in (
+            lambda api: api.tree["tree"].append(dict(api.directory, path="empty")),
+            lambda api: api.tree["tree"].pop(),
+            lambda api: api.tree["tree"][-1].update(mode="100644", type="blob"),
+            lambda api: api.tree["tree"][0].update(path="deploy/../manifest.json"),
+        ):
+            api = RefAPI([NEW], lose_response=True)
+            mutate(api)
+            with self.assertRaisesRegex(broker.BrokerError, "unknown"):
+                api.update()
+            self.check_writes(api, success=False)
+
     def test_acknowledged_write_and_matching_first_read_use_the_fast_path(self):
         api = RefAPI([NEW])
         self.assertIn(NEW, api.update())
@@ -294,7 +379,14 @@ class TestReconciliation(unittest.TestCase):
                 self.assertEqual(
                     api.reads,
                     ["ref"] * (len(observations) - 1)
-                    + ["commit", "parent-tree", "candidate-tree", "pr", "ref"],
+                    + [
+                        "commit",
+                        "parent",
+                        "parent-tree",
+                        "candidate-tree",
+                        "pr",
+                        "ref",
+                    ],
                 )
                 self.check_writes(api, success=True)
 
@@ -320,7 +412,16 @@ class TestReconciliation(unittest.TestCase):
             api.update()
         self.assertEqual(
             api.reads,
-            ["ref", "ref", "commit", "parent-tree", "candidate-tree", "pr", "ref"],
+            [
+                "ref",
+                "ref",
+                "commit",
+                "parent",
+                "parent-tree",
+                "candidate-tree",
+                "pr",
+                "ref",
+            ],
         )
         self.check_writes(api, success=False)
 
@@ -408,6 +509,7 @@ class TestReconciliation(unittest.TestCase):
         ):
             with self.subTest(before=before, mode=mode):
                 api = RefAPI([OLD, NEW, NEW], lose_response=True)
+                api.parent_tree["tree"].append(dict(api.directory))
                 api.parent_tree["tree"].append(
                     {"path": before, "mode": "100644", "type": "blob", "sha": blob}
                 )
@@ -428,6 +530,7 @@ class TestReconciliation(unittest.TestCase):
                         "ref",
                         "ref",
                         "commit",
+                        "parent",
                         "parent-tree",
                         "candidate-tree",
                         "pr",
@@ -492,7 +595,15 @@ class TestReconciliation(unittest.TestCase):
                 broker.execute_command(api, cmd, materialized)
                 self.assertEqual(
                     api.reads,
-                    ["ref", "ref", "commit", "parent-tree", "candidate-tree", "ref"]
+                    [
+                        "ref",
+                        "ref",
+                        "commit",
+                        "parent",
+                        "parent-tree",
+                        "candidate-tree",
+                        "ref",
+                    ]
                     + (["ref"] if resume else []),
                 )
                 self.assertEqual(sum(path == "/pulls" for path, _ in api.posts), 1)

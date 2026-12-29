@@ -261,7 +261,7 @@ class FakeGH:
                 return row
             return self.comments[comment_id]
         if path.startswith("/git/commits/"):
-            return {"tree": {"sha": "c" * 40}}
+            return {"sha": path.rsplit("/", 1)[1], "tree": {"sha": "c" * 40}}
         if path.startswith("/compare/"):
             head = path.rsplit("...", 1)[1]
             return {

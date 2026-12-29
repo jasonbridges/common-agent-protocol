@@ -350,6 +350,23 @@ def _request_deadline():
         signal.signal(signal.SIGALRM, previous)
 
 
+def _provider_json(raw: bytes) -> Any:
+    """An ambiguous object cannot establish a commit identity or a definitive refusal."""
+
+    def unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        fields = dict(pairs)
+        if len(fields) != len(pairs):
+            raise ValueError("Duplicate GitHub response field")
+        return fields
+
+    def invalid(_value: str) -> None:
+        raise ValueError("Invalid JSON constant")
+
+    return json.loads(
+        raw.decode("utf-8"), object_pairs_hook=unique, parse_constant=invalid
+    )
+
+
 class GH:
     def __init__(self, token: str):
         if not token:
@@ -387,7 +404,7 @@ class GH:
                     )
                     with urllib.request.urlopen(request, timeout=timeout) as response:
                         raw = response.read()
-                        return None if not raw else json.loads(raw)
+                        return None if not raw else _provider_json(raw)
                 except urllib.error.HTTPError as exc:
                     with exc:
                         if allow_404 and exc.code == 404:
@@ -429,7 +446,7 @@ class GH:
                         raise BrokerError(
                             "GitHub API read retry deadline expired"
                         ) from exc
-                except ValueError as exc:
+                except (ValueError, RecursionError) as exc:
                     raise BrokerError(f"Invalid GitHub API {method} response") from exc
 
     def get(self, path: str, allow_404: bool = False) -> Any:
@@ -1421,6 +1438,18 @@ def _read_updated_ref(
     return observed, True
 
 
+def _parent_tree_id(gh: GH, parent: str) -> str:
+    """Require the returned immutable parent to identify the tree we inherit."""
+    commit = gh.get(f"/git/commits/{parent}")
+    if not isinstance(commit, dict) or commit.get("sha") != parent:
+        raise BrokerError("Wrong parent commit")
+    tree = commit.get("tree")
+    oid = tree.get("sha") if isinstance(tree, dict) else None
+    if not isinstance(oid, str) or not SHA_RE.fullmatch(oid):
+        raise BrokerError("Malformed parent tree")
+    return oid
+
+
 def _evidence_tree(gh: GH, oid: str) -> dict[str, tuple[str, str, str]]:
     """Read complete immutable entries. A compare view may collapse renames or omit no-ops."""
     if not isinstance(oid, str) or not SHA_RE.fullmatch(oid):
@@ -1456,9 +1485,15 @@ def _evidence_tree(gh: GH, oid: str) -> dict[str, tuple[str, str, str]]:
             )
         ):
             raise BrokerError("Invalid or duplicate evidence entry")
+        if "\0" in path or any(piece in ("", ".", "..") for piece in path.split("/")):
+            raise BrokerError("Invalid evidence path")
         seen.add(path)
         if kind != "tree":
             entries[path] = (mode, kind, sha)
+    # Every directory must have children, and each nested path must have a directory.
+    directories = seen.difference(entries)
+    if directories != {path.rpartition("/")[0] for path in seen if "/" in path}:
+        raise BrokerError("Incomplete or empty evidence directory")
     return entries
 
 
@@ -1489,6 +1524,8 @@ def _verify_ref_evidence(gh: GH, branch: str, sha: str, expected: RefEvidence) -
 
     # Apply the exact submitted delta to the parent tree used at creation. This
     # accounts for every unchanged file, executable bit, deletion and rename.
+    if _parent_tree_id(gh, expected.parent) != expected.parent_tree:
+        raise BrokerError("Parent tree changed during confirmation")
     intended = _evidence_tree(gh, expected.parent_tree)
     for file in expected.files:
         if file.sha is None:
@@ -1591,11 +1628,7 @@ def _ensure_reviewer(gh: GH, pr_number: int) -> None:
 
 
 def _create_initial_commit(gh: GH, req: Request) -> tuple[str, RefEvidence]:
-    base = gh.get(f"/git/commits/{req.base_sha}")
-    try:
-        base_tree = base["tree"]["sha"]
-    except (KeyError, TypeError) as exc:
-        raise BrokerError("Malformed base commit") from exc
+    base_tree = _parent_tree_id(gh, req.base_sha)
     tree = gh.post(
         "/git/trees",
         {
@@ -1924,11 +1957,7 @@ def _work_update_commit(
     gh: GH, cmd: V2Command, files: tuple[File, ...], pr_number: int
 ) -> tuple[str, RefEvidence]:
     expected_head = str(cmd.payload["expected_head_sha"])
-    base = gh.get(f"/git/commits/{expected_head}")
-    try:
-        base_tree = base["tree"]["sha"]
-    except (KeyError, TypeError) as exc:
-        raise BrokerError("Malformed work.update base commit") from exc
+    base_tree = _parent_tree_id(gh, expected_head)
     tree = gh.post(
         "/git/trees",
         {

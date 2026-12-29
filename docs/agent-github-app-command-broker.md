@@ -208,14 +208,17 @@ disconnects, timeouts and incomplete reads qualify. HTTP denials, malformed JSON
 failures do not. The HTTP client never replays a write. The separate content-addressed blob creator
 can retry identical bytes once and must verify the returned blob ID.
 
-Initial work, resume and update send **one** non-forced ref PATCH. If the old head is still visible,
+Before creating a tree, the broker checks that GitHub returned the requested parent commit
+and a valid tree ID. It rejects responses with duplicate JSON fields. Initial work, resume and
+update send **one** non-forced ref PATCH. If the old head is still visible,
 the broker waits 250 ms and then 500 ms for at most two more read-only observations. It stops on a
 competing or missing head. After an ambiguous response or a delayed match it checks the candidate
-commit's parent, message, submitted tree ID and bot identities. It applies the original manifest to
+commit's parent, message, submitted tree ID and bot identities. It independently fetches the
+parent again and checks its commit and tree IDs before applying the original manifest to
 the complete parent tree and compares the result with the complete candidate tree, including paths,
 object types, IDs and modes. This accepts unchanged entries, executable-bit changes and paired
-delete/add renames independently of GitHub's diff display. A truncated tree or an extra change
-leaves the outcome unknown. An update also requires the canonical bot PR to point at the candidate.
+delete/add renames independently of GitHub's diff display. Missing or empty directories, truncated trees and
+extra changes leave the outcome unknown. An update also requires the canonical bot PR to point at the candidate.
 A final ref read must still match.
 
 If confirmation fails, inspect the previous head, candidate, expected tree, current branch and PR.
