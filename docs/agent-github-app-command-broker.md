@@ -4,13 +4,15 @@
 
 The command broker gives remote maintainer-authorized agent tooling a narrow way to create normal issue-scoped work while preserving the repository's canonical GitHub App identity. The remote tool stages content-addressed Git blobs with its existing GitHub connection, then asks a trusted default-branch workflow to assemble those blobs into `work/issue-N`, a commit, and a pull request as `jasonbridges-agent[bot]`.
 
+The broker opens every new PR as a draft and checks that GitHub confirmed the draft state. Only an explicit [stage command](#changing-the-pr-stage) promotes an existing PR. On `work.update` or `work.resume`, it requests the configured owner's review only when GitHub reports the PR is already ready for review.
+
 The remote GitHub connection is therefore a preparation and command-submission channel, not the privileged repository-writing identity. It may inspect repository state, stage immutable blobs, and submit the declarative broker request. The trusted workflow separately authenticates as the GitHub App only after validating that request.
 
 The broker does **not** provide a reusable GitHub token to the caller. The App private key remains in GitHub Actions secret storage, the installation token exists only for the broker job, and candidate contents are never executed by the broker.
 
 ## Trust model
 
-The workflow accepts commands only from an `issue_comment` when the comment author is exactly `jasonbridges` with GitHub `OWNER` association. Initial work, `work.update`, and `work.resume` commands originate from their canonical open implementation issue. Planning commands originate only from persistent planning queue issue #377. A request is rejected before App-token minting unless it satisfies its closed operation schema and all operation-specific coordination rules.
+The workflow accepts commands only from an `issue_comment` when the comment author is exactly `jasonbridges` with GitHub `OWNER` association. Initial work, `work.update`, and `work.resume` commands originate from their canonical open implementation issue. Post stage commands on the same open implementation issue. Planning commands originate only from persistent planning queue issue #377. A request is rejected before App-token minting unless it satisfies its closed operation schema and all operation-specific coordination rules.
 
 The request is bound to:
 
@@ -130,6 +132,8 @@ The allowed v2 capability surface is finite:
 - `plan.assign_milestone`
 - `work.update`
 - `work.resume`
+- `pr.mark_ready`
+- `pr.mark_draft`
 
 There is no generic REST/GraphQL forwarding operation.
 
@@ -168,6 +172,42 @@ Before mutation the broker requires:
 
 The new commit has exactly one parent: `expected_head_sha`. The broker advances the canonical branch with `force=false`. A stale head is an optimistic-concurrency failure; the broker never auto-rebases or force-pushes. Optional PR metadata changes are limited to validated title/body. The broker also verifies and, when necessary, restores issue/PR milestone parity. Base/head, merge state, approvals, and review history are outside broker authority.
 
+### Changing the PR stage
+
+New PRs start as drafts. Once the acceptance criteria and local checks pass, fetch the open PR and
+copy its number and full `head.sha`. Send **one** of the following payloads in the usual
+[command envelope](#command-format) on the owning issue. Replace the example issue, PR and SHA.
+
+To mark the draft ready for review, use
+
+```json
+{"version":2,"operation":"pr.mark_ready","issue":362,"pr_number":369,"expected_head_sha":"0123456789abcdef0123456789abcdef01234567"}
+```
+
+If a blocker appears, return the PR to draft with
+
+```json
+{"version":2,"operation":"pr.mark_draft","issue":362,"pr_number":369,"expected_head_sha":"0123456789abcdef0123456789abcdef01234567"}
+```
+
+The owner comment must still match at execution. The broker looks up the unique open bot PR for
+the canonical branch in this repository, verifies that it targets `main` and checks **both** the PR
+head and branch tip. GitHub supplies the node ID. The caller cannot provide a branch, node ID or query.
+A PR already in the requested stage needs no write.
+
+Promotion checks the complete changed paths and commit identities, the issue claim and scope, open PR
+collisions and milestone parity. Returning to draft still verifies the target and head, even if a
+technical check has failed. Updating code or recovering an existing PR never changes its stage.
+
+A newly ready PR triggers a request for the configured owner's review. Check the request separately
+if GitHub could not confirm it. An already-ready command does not reissue requests. Moving back to
+draft leaves existing requests alone.
+
+GitHub's stage mutations take a PR ID without a head precondition. The broker rechecks the head just
+before the mutation, verifies GitHub's result and reads the PR and branch back before reporting success.
+A concurrent push can still happen. If confirmation fails, inspect the current head, draft flag and
+issue receipt before deciding whether to submit a fresh command. Never replay an uncertain write blindly.
+
 ### Milestone parity
 
 Implementation work requires an **open milestone before any claim mutation**. Initial work, `work.update`, and `work.resume` all fail closed when the owning issue lacks one. Every PR the broker creates or resumes receives the issue's milestone and the assignment is verified. `work.update` checks parity on every mutation and restores the PR milestone if it has drifted.
@@ -190,9 +230,9 @@ The provenance contains no secret material and is part of the GitHub audit recor
 
 Allowed states are intentionally narrow:
 
-- **branch at original base, no PR:** recreate the exact requested blobs/commit and advance non-force;
-- **branch one verified bot commit above the original base, no PR:** create the original PR and reviewer request;
-- **matching original PR already exists:** treat PR creation as idempotently complete and ensure the maintainer reviewer is requested.
+- **Branch at the original base, no PR.** Recreate the requested blobs and commit, advance without force and open a draft.
+- **One verified bot commit above the original base, no PR.** Open the original PR as a draft.
+- **Matching PR already open.** Reuse it without changing its draft or ready state.
 
 For an advanced partial branch, the broker verifies the branch is exactly one commit above the requested base, the author/committer are the canonical bot identity, commit message matches, and the exact changed paths/blob SHAs match the original request. Any extra path, unexpected blob, history shape, source edit, missing/mismatched provenance, unexpected PR, or ambiguous state fails closed.
 
@@ -213,8 +253,8 @@ The broker does not blindly retry issue creation, milestone creation, PR creatio
 5. Build the complete PR body using the repository template and the issue's declared scope.
 6. Re-read the exact current `main` SHA immediately before command submission.
 7. Encode the JSON request as the hidden base64url envelope and post one `/agent-commit-v1` command to the implementation issue with that `main` SHA and the blob references.
-8. Watch **Agent GitHub App Command Broker**. A successful run creates the canonical branch/claim, commit, PR, milestone assignment, and maintainer review request as the configured bot identity.
-9. Verify the PR author and commit author/committer identity, requested reviewer, issue/PR milestone parity and exact changed paths before review, and green exact-head CI before merge. Review may begin while CI is still running (CORE §9.5).
+8. Watch **Agent GitHub App Command Broker**. A successful run creates the canonical branch and claim, commit and draft PR, then assigns the issue's milestone. It sends no review request.
+9. Verify the bot identity, changed paths and milestone parity. Once acceptance criteria and local checks pass, submit [`pr.mark_ready`](#changing-the-pr-stage) and verify the broker requested owner review. Exact-head CI must pass before merge (CORE §9.5).
 
 The GitHub connection used by the remote agent does not become the authoring identity in this flow. Its job ends after staging blobs and submitting the owner-authorized command. During trusted preflight, the broker reads each bounded staged blob, verifies its canonical Git SHA, and materializes only the verified bytes into the private same-job request file (mode `0600`). After minting the short-lived App token, execution recreates those bytes as Git blobs under `jasonbridges-agent`, requires GitHub to return the exact requested SHA, revalidates repository state, and only then creates the canonical claim. Candidate bytes are never checked out, imported, executed, or logged while the App credential is present.
 

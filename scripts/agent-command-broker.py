@@ -86,7 +86,7 @@ ISSUE_REF_RE = re.compile(r"#(\d+)")
 BACKTICK_RE = re.compile(r"`([^`]+)`")
 LABEL_RE = re.compile(r"^\s*([A-Za-z][A-Za-z ]{0,40}):\s*(.*)$")
 BULLET_RE = re.compile(r"^\s*(?:[-*\u2022\u00b7]|\d+[.)])\s+(.+?)\s*$")
-SCOPE_HEADING_RE = re.compile(r"^\s*#{2,6}\s*(exclusive|shared)\b", re.I)
+SCOPE_HEADING_RE = re.compile(r"^\s*#{2,6}\s*(exclusive|shared)\b", re.IGNORECASE)
 HEADING_RE = re.compile(r"^\s*#{1,6}\s")
 
 
@@ -240,7 +240,12 @@ MAX_BLOB = 2 * 1024 * 1024
 MAX_TOTAL = 8 * 1024 * 1024
 PROVENANCE_PREFIX = "<!-- agent-claim-provenance:v1:"
 PROVENANCE_SUFFIX = " -->"
+PR_STAGE_MUTATIONS = {
+    "pr.mark_ready": "markPullRequestReadyForReview",
+    "pr.mark_draft": "convertPullRequestToDraft",
+}
 V2_OPERATIONS = {
+    *PR_STAGE_MUTATIONS,
     "plan.create_milestone",
     "plan.create_issue",
     "plan.update_issue",
@@ -635,6 +640,17 @@ def _parse_v2(
         _strict_fields(payload, common | {"target_issue", "milestone"})
         _positive_int(payload["target_issue"], "target_issue")
         _positive_int(payload["milestone"], "milestone")
+    elif operation in PR_STAGE_MUTATIONS:
+        _strict_fields(payload, common | {"issue", "pr_number", "expected_head_sha"})
+        for field_name in ("issue", "pr_number"):
+            if type(payload[field_name]) is not int or payload[field_name] <= 0:
+                raise BrokerError(f"{field_name} must be a positive integer")
+        if not isinstance(payload["expected_head_sha"], str) or not SHA_RE.fullmatch(
+            payload["expected_head_sha"]
+        ):
+            raise BrokerError("expected_head_sha must be a lowercase 40-character SHA")
+        if source_issue == get_planning_issue():
+            raise BrokerError("Stage commands require an implementation issue")
     elif operation == "work.update":
         _strict_fields(
             payload,
@@ -865,7 +881,9 @@ def materialize_file_set(gh: GH, files: tuple[File, ...]) -> dict[str, dict[str,
             blob = gh.get(f"/git/blobs/{file.sha}")
             if not isinstance(blob, dict) or blob.get("sha") != file.sha:
                 raise BrokerError(f"Blob identity mismatch for {file.path}")
-            if blob.get("encoding") != "base64" or not isinstance(blob.get("content"), str):
+            if blob.get("encoding") != "base64" or not isinstance(
+                blob.get("content"), str
+            ):
                 raise BrokerError(f"Unsupported blob encoding for {file.path}")
             content = _decode_github_blob_content(blob["content"], file.path)
         if len(content) > MAX_BLOB or _git_blob_sha(content) != file.sha:
@@ -1360,7 +1378,10 @@ def _ensure_pr_milestone(gh: GH, pr: dict[str, Any], milestone: int) -> None:
         raise BrokerError(f"PR #{number} milestone parity verification failed")
 
 
-def _ensure_reviewer(gh: GH, pr_number: int) -> None:
+def _ensure_reviewer_if_ready(gh: GH, pr: dict[str, Any]) -> None:
+    if pr.get("draft") is not False:
+        return
+    pr_number = int(pr["number"])
     owner = get_owner()
     gh.post(f"/pulls/{pr_number}/requested_reviewers", {"reviewers": [owner]})
     reviewers = gh.get(f"/pulls/{pr_number}/requested_reviewers")
@@ -1414,11 +1435,12 @@ def _create_initial_pr(gh: GH, req: Request) -> dict[str, Any]:
             "head": req.branch,
             "base": "main",
             "body": req.body,
+            "draft": True,
             "maintainer_can_modify": True,
         },
     )
-    number = int(pr["number"])
-    _ensure_reviewer(gh, number)
+    if pr.get("draft") is not True:
+        raise BrokerError("GitHub did not confirm draft PR creation")
     return pr
 
 
@@ -1448,7 +1470,6 @@ def mutate(gh: GH, req: Request, materialized: dict[str, Any]) -> tuple[int, str
                 },
             )
         raise
-    owner = get_owner()
     gh.post(
         f"/issues/{req.issue}/comments",
         {
@@ -1458,7 +1479,7 @@ def mutate(gh: GH, req: Request, materialized: dict[str, Any]) -> tuple[int, str
                 f"- Commit: `{commit_sha}`\n"
                 f"- Pull request: #{number}\n"
                 f"- Milestone: #{milestone}\n"
-                f"- Reviewer requested: `{owner}`"
+                "- Opened as a draft. Request review when ready."
             )
         },
     )
@@ -1617,7 +1638,6 @@ def mutate_resume(
                 or str(pr.get("body") or "") != req.body
             ):
                 raise BrokerError("Unexpected PR metadata appeared during resume")
-            _ensure_reviewer(gh, int(pr["number"]))
         else:
             pr = _create_initial_pr(gh, req)
     elif state == "commit-only":
@@ -1627,8 +1647,8 @@ def mutate_resume(
         pr = _create_initial_pr(gh, req)
     else:
         pr = prs[0]
-        _ensure_reviewer(gh, int(pr["number"]))
     _ensure_pr_milestone(gh, pr, milestone)
+    _ensure_reviewer_if_ready(gh, pr)
     number = int(pr["number"])
     gh.post(
         f"/issues/{req.issue}/comments",
@@ -1755,7 +1775,7 @@ def mutate_work_update(
         ):
             raise BrokerError("PR metadata update verification failed")
     _ensure_pr_milestone(gh, pr, _issue_milestone(issue))
-    _ensure_reviewer(gh, pr_number)
+    _ensure_reviewer_if_ready(gh, pr)
     gh.post(
         f"/issues/{issue_number}/comments",
         {
@@ -1770,10 +1790,223 @@ def mutate_work_update(
     return commit_sha, pr_number
 
 
+def _commits_are_bot_authored(
+    gh: GH, pr_number: int, *, expected_count: int, expected_head: str
+) -> bool:
+    # GitHub truncates the commit listing at 250. An incomplete history cannot prove identity.
+    if type(expected_count) is not int or not 0 < expected_count < 250:
+        return False
+    count = 0
+    found_head = False
+    for row in gh.pages(f"/pulls/{pr_number}/commits"):
+        count += 1
+        if count > expected_count or not isinstance(row, dict):
+            return False
+        found_head |= row.get("sha") == expected_head
+        commit = row.get("commit")
+        if not isinstance(commit, dict):
+            return False
+        for role in ("author", "committer"):
+            person = commit.get(role)
+            if (
+                not isinstance(person, dict)
+                or person.get("name") != get_bot_name()
+                or person.get("email") != get_bot_email()
+            ):
+                return False
+    return found_head and count == expected_count
+
+
+def _check_stage_source(gh: GH, cmd: V2Command) -> dict[str, Any]:
+    """Bind the saved operation to the original owner comment, including the requested direction."""
+    issue = _open_issue(gh, cmd.source_issue)
+    comment = gh.get(f"/issues/comments/{cmd.comment_id}")
+    if (
+        not isinstance(comment, dict)
+        or comment.get("issue_url")
+        != f"https://api.github.com/repos/{get_repo()}/issues/{cmd.source_issue}"
+        or issue.get("number") != cmd.source_issue
+    ):
+        raise BrokerError("Stage command is not on the expected issue")
+    if from_event({"issue": issue, "comment": comment}) != cmd:
+        raise BrokerError("Stage command changed after submission")
+    return issue
+
+
+def _stage_target(gh: GH, cmd: V2Command, branch: str) -> dict[str, Any]:
+    """Read the PR from this repository. The command's PR number is only a precondition."""
+    number = cmd.payload["pr_number"]
+    expected = cmd.payload["expected_head_sha"]
+    pr = gh.get(f"/pulls/{number}")
+    if (
+        not isinstance(pr, dict)
+        or pr.get("number") != number
+        or pr.get("state") != "open"
+    ):
+        raise BrokerError("Expected an open pull request")
+    user = pr.get("user") or {}
+    base, head = pr.get("base") or {}, pr.get("head") or {}
+    if (
+        user.get("login") != get_bot_name()
+        or user.get("type") != "Bot"
+        or base.get("ref") != "main"
+        or (base.get("repo") or {}).get("full_name") != get_repo()
+        or head.get("ref") != branch
+        or (head.get("repo") or {}).get("full_name") != get_repo()
+    ):
+        raise BrokerError(
+            "Stage changes require the canonical same-repository bot PR to main"
+        )
+    if (
+        type(pr.get("draft")) is not bool
+        or not isinstance(pr.get("node_id"), str)
+        or not pr["node_id"].strip()
+    ):
+        raise BrokerError("Incomplete PR identity or draft state")
+    if head.get("sha") != expected or gh.branch_sha(branch) != expected:
+        raise BrokerError("Stale PR or branch head")
+    if not _pr_maps_issue(pr, cmd.source_issue, branch):
+        raise BrokerError("Stage target does not map to its issue")
+    return pr
+
+
+def _validate_stage_promotion(
+    gh: GH, cmd: V2Command, pr: dict[str, Any], branch: str
+) -> None:
+    number = pr["number"]
+    files = gh.pull_files(number)
+    if (
+        not files
+        or type(pr.get("changed_files")) is not int
+        or len(files) != pr["changed_files"]
+    ):
+        raise BrokerError("Incomplete PR file list")
+    if type(pr.get("commits")) is not int or not _commits_are_bot_authored(
+        gh,
+        number,
+        expected_count=pr["commits"],
+        expected_head=cmd.payload["expected_head_sha"],
+    ):
+        raise BrokerError("PR commit identity or count could not be verified")
+
+    _validate_pr_metadata(
+        cmd.source_issue, branch, pr.get("title", ""), pr.get("body", "")
+    )
+    issue = _validate_scope_and_collisions(
+        gh, cmd.source_issue, files, exclude_pr=number
+    )
+    milestone = _issue_milestone(issue)
+    if (pr.get("milestone") or {}).get("number") != milestone:
+        raise BrokerError("Issue and PR milestones must match before promotion")
+
+
+def validate_pr_stage(gh: GH, cmd: V2Command) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Check the target even when the requested state is already set."""
+    if cmd.operation not in PR_STAGE_MUTATIONS:
+        raise BrokerError("Not a PR stage command")
+    issue = _check_stage_source(gh, cmd)
+    branch = branch_for_issue(cmd.source_issue)
+    matches = [
+        pr
+        for pr in gh.pages("/pulls?state=open")
+        if isinstance(pr, dict) and (pr.get("head") or {}).get("ref") == branch
+    ]
+    if len(matches) != 1 or matches[0].get("number") != cmd.payload["pr_number"]:
+        raise BrokerError(
+            "Expected exactly one matching open PR for the canonical branch"
+        )
+    pr = _stage_target(gh, cmd, branch)
+    # A blocker such as a lost milestone must not prevent a return to draft.
+    if cmd.operation == "pr.mark_ready" and pr["draft"]:
+        _validate_stage_promotion(gh, cmd, pr, branch)
+    return issue, pr
+
+
+def _write_pr_stage(gh: GH, cmd: V2Command, pr: dict[str, Any], draft: bool) -> None:
+    # Only the broker selects the field and supplies the node ID. GitHub offers no head CAS here.
+    mutation = PR_STAGE_MUTATIONS[cmd.operation]
+    query = (
+        "mutation ChangeStage($id: ID!) { change: "
+        + mutation
+        + "(input: {pullRequestId: $id}) { pullRequest { id number state headRefOid isDraft } } }"
+    )
+    response = gh.post(
+        "https://api.github.com/graphql",
+        {"query": query, "variables": {"id": pr["node_id"]}},
+    )
+    if not isinstance(response, dict) or response.get("errors"):
+        raise BrokerError("GitHub rejected or could not confirm the PR stage change")
+    data = response.get("data")
+    change = data.get("change") if isinstance(data, dict) else None
+    result = change.get("pullRequest") if isinstance(change, dict) else None
+    if (
+        not isinstance(result, dict)
+        or result.get("id") != pr["node_id"]
+        or result.get("number") != pr["number"]
+        or result.get("state") != "OPEN"
+        or result.get("headRefOid") != cmd.payload["expected_head_sha"]
+        or result.get("isDraft") is not draft
+    ):
+        raise BrokerError(
+            "PR stage mutation returned an unexpected target, head or state"
+        )
+
+
+def mutate_pr_stage(gh: GH, cmd: V2Command) -> str:
+    source, pr = validate_pr_stage(gh, cmd)
+    draft = cmd.operation == "pr.mark_draft"
+    stage = "draft" if draft else "ready for review"
+    number, head = pr["number"], cmd.payload["expected_head_sha"]
+    if pr["draft"] is draft:
+        return f"PR #{number} already {stage} at {head}"
+    # The full scope check can take several pages. Recheck mutable input just before the write.
+    branch = pr["head"]["ref"]
+    issue = _check_stage_source(gh, cmd)
+    live = _stage_target(gh, cmd, branch)
+    if any(
+        live.get(key) != pr.get(key) for key in ("node_id", "draft", "title", "body")
+    ):
+        raise BrokerError("PR identity, metadata or stage changed during validation")
+    if not draft and source.get("body") != issue.get("body"):
+        raise BrokerError("Issue scope changed during validation")
+    if not draft and (live.get("milestone") or {}).get("number") != _issue_milestone(
+        issue
+    ):
+        raise BrokerError("Milestone parity changed before promotion")
+    try:
+        _write_pr_stage(gh, cmd, live, draft)
+        observed = _stage_target(gh, cmd, branch)
+        if observed["node_id"] != live["node_id"] or observed["draft"] is not draft:
+            raise BrokerError("Stage readback mismatch")
+    except (BrokerError, OSError, ValueError) as exc:
+        raise BrokerError(
+            f"PR #{number} stage unconfirmed. Check its head and state before retrying."
+        ) from exc
+    if not draft:
+        try:
+            _ensure_reviewer_if_ready(gh, observed)
+        except (BrokerError, OSError, ValueError) as exc:
+            raise BrokerError(
+                f"PR #{number} is ready at {head}. Verify the owner review request."
+            ) from exc
+    result = f"PR #{number} marked {stage} at {head}"
+    try:
+        gh.post(
+            f"/issues/{cmd.source_issue}/comments",
+            {"body": f"BOT BROKER STAGE SUCCESS\n\n{result}"},
+        )
+    except (BrokerError, OSError, ValueError) as exc:
+        raise BrokerError(f"{result}. Could not confirm the issue receipt.") from exc
+    return result
+
+
 def _preflight_command(gh: GH, cmd: Command) -> dict[str, Any]:
     if isinstance(cmd, Request):
         validate_remote(gh, cmd, verify_blobs=False)
         return {"materialized_blobs": materialize_blobs(gh, cmd)}
+    if cmd.operation in PR_STAGE_MUTATIONS:
+        validate_pr_stage(gh, cmd)
+        return {"materialized_blobs": {}}
     if cmd.operation.startswith("plan."):
         validate_planning(gh, cmd)
         return {"materialized_blobs": {}}
@@ -1838,6 +2071,8 @@ def execute_command(gh: GH, cmd: Command, materialized: dict[str, Any]) -> str:
     if isinstance(cmd, Request):
         number, url = mutate(gh, cmd, materialized)
         return f"Created PR #{number}: {url}"
+    if cmd.operation in PR_STAGE_MUTATIONS:
+        return mutate_pr_stage(gh, cmd)
     if cmd.operation.startswith("plan."):
         result = mutate_planning(gh, cmd)
         return f"Completed {cmd.operation}: {result}"
