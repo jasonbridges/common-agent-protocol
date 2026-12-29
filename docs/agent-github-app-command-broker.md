@@ -193,7 +193,7 @@ If a blocker appears, return the PR to draft with
 The owner comment must still match at execution. The broker looks up the unique open bot PR for
 the canonical branch in this repository, verifies that it targets `main` and checks **both** the PR
 head and branch tip. GitHub supplies the node ID. The caller cannot provide a branch, node ID or query.
-A PR already in the requested stage needs no write.
+A matching stage needs no PR mutation. The broker still records that it consumed the request.
 
 Promotion checks every changed path, both sides of a rename, commit identities, the issue claim and
 scope, open PR collisions and milestone parity. Returning to draft still verifies the target and head, even if a
@@ -202,6 +202,22 @@ technical check has failed. Updating code or recovering an existing PR never cha
 A newly ready PR triggers a request for the configured owner's review. Check the request separately
 if GitHub could not confirm it. An already-ready command does not reissue requests. Moving back to
 draft leaves existing requests alone.
+
+**Use a new owner comment for each decision.** The workflow serializes stage changes per issue.
+The broker reads up to three pages of 100 comments, starting with the last page. It needs the
+original comment and the entire later history. A newer authorized stage request for this PR
+supersedes the older one, even on the same head. Missing or inconsistent history stops the request.
+
+An issue receipt binds the comment ID and digest, operation, issue, PR, head and preflight digest.
+The broker writes and verifies an uncertain receipt **before** changing the PR, then records
+confirmation after checking GitHub. A repeat can report confirmed state. It cannot write the
+same transition again. A lost response, incomplete receipt or rerun requires inspection. Check
+the PR and issue first, then use a fresh owner comment if another change is needed.
+
+Promotion binds the PR base and the current `main` tip separately. For implementation work it
+checks up to 200 open PRs, with a complete file count for each (at most 3,000 rows per PR).
+It compares the preflight and execution snapshots, then rechecks open PR heads, bases, ownership
+and reciprocal exceptions before the mutation. A change stops promotion.
 
 GitHub's stage mutations take a PR ID without a head precondition. The broker rechecks the head just
 before the mutation, verifies GitHub's result and reads the PR and branch back before reporting success.

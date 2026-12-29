@@ -63,7 +63,7 @@ class StageAPI:
             "node_id": "live-node",
             "state": "open",
             "draft": draft,
-            "base": {"repo": {"full_name": REPO}, "ref": "main"},
+            "base": {"repo": {"full_name": REPO}, "ref": "main", "sha": "a" * 40},
             "head": {"repo": {"full_name": REPO}, "ref": BRANCH, "sha": HEAD},
             "user": {"login": BOT["name"], "type": "Bot"},
             "title": "Fix a (#362)",
@@ -78,7 +78,10 @@ class StageAPI:
         self.commits = [
             {"sha": HEAD, "commit": {"author": dict(BOT), "committer": dict(BOT)}}
         ]
+        self.main = "a" * 40
         self.others = []
+        self.owner = {}
+        self.comments = []
         self.posts = []
         self.comment = {}
         self.response_error = None
@@ -97,7 +100,7 @@ class StageAPI:
             base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip("=")
         )
         self.comment = {
-            "id": 11,
+            "id": 11 + len(self.comments),
             "user": {"login": OWNER},
             "author_association": "OWNER",
             "issue_url": f"https://api.github.com/repos/{REPO}/issues/{number}",
@@ -106,7 +109,24 @@ class StageAPI:
             + encoded
             + broker.HIDDEN_SUFFIX,
         }
+        self.comments.append(self.comment)
+        self.source["comments"] = len(self.comments)
         return {"issue": deepcopy(self.source), "comment": deepcopy(self.comment)}
+
+    def main_sha(self):
+        return self.main
+
+    def add_other(self):
+        other = deepcopy(self.pr)
+        other.update(number=100, node_id="other")
+        other["head"].update(ref="work/issue-363", sha="b" * 40)
+        self.others.append(other)
+        self.source["body"] += "\nCoordination-Exception: #363\n"
+        self.owner = {
+            "number": 363,
+            "state": "open",
+            "body": "## Scope ownership\nExclusive:\n- `src/a.py`\n\nCoordination-Exception: #362\n",
+        }
 
     def prepare(self, operation="pr.mark_ready"):
         cmd = broker.from_event(self.event(operation))
@@ -114,16 +134,29 @@ class StageAPI:
         return json.loads(json.dumps(broker._saved_command(cmd, extra)))
 
     def execute(self, saved):
-        return broker.execute_command(self, *broker._command_from_saved(saved))
+        return broker.execute_command(
+            self, *broker._command_from_saved(saved), stage_plan=saved.get("stage_plan")
+        )
 
     def issue(self, number):
         if number == self.source["number"]:
             return deepcopy(self.source)
+        if number == 363:
+            return deepcopy(self.owner)
         raise AssertionError(number)
 
     def get(self, path):
-        if path == "/issues/comments/11":
-            return deepcopy(self.comment)
+        if path.startswith("/issues/comments/"):
+            return deepcopy(
+                next(c for c in self.comments if str(c["id"]) == path.rsplit("/", 1)[1])
+            )
+        if path.startswith(
+            f"/issues/{self.source['number']}/comments?per_page=100&page="
+        ):
+            start = 100 * (int(path.split("=")[-1]) - 1)
+            return deepcopy(self.comments[start : start + 100])
+        if path == "/pulls/100":
+            return deepcopy(self.others[0])
         if path == "/pulls/99":
             return deepcopy(self.pr)
         if path == "/pulls/99/requested_reviewers":
@@ -151,7 +184,20 @@ class StageAPI:
     def post(self, path, payload):
         self.posts.append((path, deepcopy(payload)))
         if path == f"/issues/{self.source['number']}/comments":
-            return {}
+            row = {
+                "id": 11 + len(self.comments),
+                "user": {"login": BOT["name"], "type": "Bot"},
+                "issue_url": self.comment["issue_url"],
+                "body": payload["body"],
+            }
+            self.comments.append(row)
+            self.source["comments"] += 1
+            if self.response_error == "lost-reservation" or (
+                self.response_error == "lost-receipt"
+                and "STAGE SUCCESS" in payload["body"]
+            ):
+                raise broker.BrokerError("receipt response lost")
+            return deepcopy(row)
         if path == "/pulls/99/requested_reviewers" and payload == {
             "reviewers": [OWNER]
         }:
@@ -165,6 +211,8 @@ class StageAPI:
         draft = "convertPullRequestToDraft" in payload["query"]
         if self.response_error != "unchanged":
             self.pr["draft"] = draft
+        if self.response_error == "lost-reply":
+            raise broker.BrokerError("stored then disconnected")
         if self.response_error == "moved":
             self.branch_head = "b" * 40
         result = {
@@ -180,6 +228,9 @@ class StageAPI:
 
 
 class TestStageCommands(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.dict(broker.os.environ, {"GITHUB_RUN_ATTEMPT": "1"}))
+
     def test_ready_then_draft_and_repeated_commands(self):
         api = StageAPI()
         for operation, mutation, draft in (
@@ -193,19 +244,23 @@ class TestStageCommands(unittest.TestCase):
                 self.assertIn(HEAD, api.execute(saved))
                 self.assertIs(api.pr["draft"], draft)
                 paths = [path for path, _ in api.posts]
-                expected = ["https://api.github.com/graphql"]
+                expected = [
+                    "/issues/362/comments",
+                    "https://api.github.com/graphql",
+                    "/issues/362/comments",
+                ]
                 if not draft:
                     expected.append("/pulls/99/requested_reviewers")
-                self.assertEqual(paths, [*expected, "/issues/362/comments"])
-                mutation_body = api.posts[0][1]
+                self.assertEqual(paths, expected)
+                mutation_body = api.posts[1][1]
                 self.assertEqual(mutation_body["variables"], {"id": "live-node"})
                 self.assertIn(
                     f"change: {mutation}(input: {{pullRequestId: $id}})",
                     mutation_body["query"],
                 )
-                self.assertIn(HEAD, api.posts[-1][1]["body"])
+                self.assertIn(HEAD, api.posts[2][1]["body"])
                 api.posts.clear()
-                self.assertIn("already", api.execute(api.prepare(operation)))
+                self.assertIn("already", api.execute(saved))
                 self.assertEqual(api.posts, [])
 
     def test_closed_schema_and_issue_binding(self):
@@ -378,7 +433,8 @@ class TestStageCommands(unittest.TestCase):
                 with self.assertRaisesRegex(broker.BrokerError, "unconfirmed"):
                     api.execute(api.prepare())
                 self.assertEqual(
-                    [path for path, _ in api.posts], ["https://api.github.com/graphql"]
+                    [path for path, _ in api.posts],
+                    ["/issues/362/comments", "https://api.github.com/graphql"],
                 )
 
     def test_planning_queue_is_not_an_implementation_issue(self):
@@ -409,3 +465,208 @@ class TestStageCommands(unittest.TestCase):
         self.assertEqual(
             api.posts[-1], ("/pulls/99/requested_reviewers", {"reviewers": [OWNER]})
         )
+
+    def test_old_intent_cannot_reverse_a_newer_command_at_the_same_head(self):
+        for initial in (True, False):
+            api = StageAPI(draft=initial)
+            first, second = (
+                ("pr.mark_ready", "pr.mark_draft")
+                if initial
+                else ("pr.mark_draft", "pr.mark_ready")
+            )
+            original = api.prepare(first)
+            api.execute(original)
+            api.execute(api.prepare(second))
+            api.posts.clear()
+            with self.assertRaisesRegex(broker.BrokerError, "supersedes"):
+                api.execute(original)
+            self.assertIs(api.pr["draft"], initial)
+            self.assertEqual(api.posts, [])
+
+    def test_consumed_request_cannot_replay_after_manual_change_or_lost_confirmation(
+        self,
+    ):
+        for error in (None, "lost-reply", "lost-receipt", "lost-reservation"):
+            for initial in (True, False):
+                with self.subTest(error=error, draft=initial):
+                    api = StageAPI(draft=initial)
+                    api.response_error = error
+                    saved = api.prepare("pr.mark_ready" if initial else "pr.mark_draft")
+                    if error:
+                        with self.assertRaises(broker.BrokerError):
+                            api.execute(saved)
+                    else:
+                        api.execute(saved)
+                    self.assertIs(
+                        api.pr["draft"],
+                        initial if error == "lost-reservation" else not initial,
+                    )
+                    api.pr["draft"] = initial
+                    api.posts.clear()
+                    with self.assertRaisesRegex(broker.BrokerError, "consumed"):
+                        api.execute(saved)
+                    self.assertEqual(api.posts, [])
+
+    def test_no_op_intent_is_consumed_even_if_stage_later_changes(self):
+        api = StageAPI(draft=False)
+        saved = api.prepare()
+        self.assertIn("already", api.execute(saved))
+        self.assertEqual([p for p, _ in api.posts], ["/issues/362/comments"])
+        api.pr["draft"] = True
+        with self.assertRaisesRegex(broker.BrokerError, "consumed"):
+            api.execute(saved)
+        self.assertEqual(len(api.posts), 1)
+
+    def test_newer_authorized_intent_wins_before_its_job_starts(self):
+        api = StageAPI()
+        saved = api.prepare()
+        api.event("pr.mark_draft")
+        with self.assertRaisesRegex(broker.BrokerError, "supersedes"):
+            api.execute(saved)
+        self.assertEqual(api.posts, [])
+
+    def test_missing_stale_or_second_attempt_refuses_before_write(self):
+        for field in ("plan", "base", "attempt", "history", "stage"):
+            with self.subTest(field=field):
+                api = StageAPI()
+                saved = api.prepare()
+                if field == "plan":
+                    saved.pop("stage_plan")
+                elif field == "base":
+                    api.main = api.pr["base"]["sha"] = "f" * 40
+                elif field == "stage":
+                    api.pr["draft"] = False
+                elif field == "history":
+                    api.source["comments"] += 1
+                with (
+                    patch.dict(
+                        broker.os.environ,
+                        {"GITHUB_RUN_ATTEMPT": "2" if field == "attempt" else "1"},
+                    ),
+                    self.assertRaises(broker.BrokerError),
+                ):
+                    api.execute(saved)
+                self.assertEqual(api.posts, [])
+
+    def test_complete_history_spans_pages_and_rejects_omissions(self):
+        api = StageAPI()
+        saved = api.prepare()
+        for i in range(100):
+            api.comments.append(dict(api.comment, id=12 + i, body="Discussion"))
+        api.source["comments"] = len(api.comments)
+        self.assertIn(HEAD, api.execute(saved))
+        api.pr["draft"] = True
+        api.comments[-1]["id"] = api.comments[-2]["id"]
+        with self.assertRaisesRegex(broker.BrokerError, "Unordered"):
+            api.execute(saved)
+
+    def test_other_pr_requires_a_complete_nonduplicated_file_list(self):
+        for count in (None, True, -1, 2, 3001):
+            api = StageAPI()
+            api.add_other()
+            api.others[0]["changed_files"] = count
+            with (
+                self.subTest(count=count),
+                self.assertRaisesRegex(broker.BrokerError, "file list"),
+            ):
+                api.prepare()
+            self.assertEqual(api.posts, [])
+
+    def test_collision_requires_a_current_reciprocal_exception(self):
+        api = StageAPI()
+        api.add_other()
+        api.owner["body"] = "## Scope ownership\nExclusive:\n- `src/a.py`\n"
+        with self.assertRaisesRegex(broker.BrokerError, "collision"):
+            api.prepare()
+        self.assertEqual(api.posts, [])
+
+    def test_other_head_base_or_reciprocal_change_after_scan_stops_write(self):
+        for change in (
+            "head",
+            "main",
+            "reciprocal",
+            "source",
+            "newer",
+            "other",
+            "receipt",
+        ):
+            api = StageAPI()
+            api.add_other()
+            saved = api.prepare()
+            post = api.post
+
+            def skew(path, payload, api=api, post=post, change=change):
+                result = post(path, payload)
+                if change == "head":
+                    api.others[0]["head"]["sha"] = "e" * 40
+                elif change == "main":
+                    api.main = "f" * 40
+                elif change == "reciprocal":
+                    api.owner["body"] = api.owner["body"].replace(
+                        "Coordination-Exception: #362", ""
+                    )
+                elif change == "source":
+                    api.source["body"] += "\nChanged"
+                elif change == "newer":
+                    api.event("pr.mark_draft")
+                elif change == "other":
+                    api.others.clear()
+                else:
+                    api.comments[-1]["user"]["login"] = "untrusted"
+                return result
+
+            with self.subTest(change=change), patch.object(api, "post", skew):
+                with self.assertRaises(broker.BrokerError):
+                    api.execute(saved)
+                self.assertEqual([p for p, _ in api.posts], ["/issues/362/comments"])
+                self.assertTrue(api.pr["draft"])
+
+    def test_receipt_from_an_unrelated_user_has_no_authority(self):
+        api = StageAPI()
+        saved = api.prepare()
+        api.comments.append(
+            dict(api.comment, id=12, user={"login": "other"}, body=broker.STAGE_RECEIPT)
+        )
+        api.source["comments"] += 1
+        api.execute(saved)
+        self.assertFalse(api.pr["draft"])
+
+    def test_stable_pr_base_can_precede_main_but_neither_may_move(self):
+        api = StageAPI()
+        api.main = "f" * 40
+        api.execute(api.prepare())
+        self.assertFalse(api.pr["draft"])
+        for field in ("base", "main"):
+            api = StageAPI()
+            saved = api.prepare()
+            if field == "base":
+                api.pr["base"]["sha"] = "f" * 40
+            else:
+                api.main = "f" * 40
+            with (
+                self.subTest(field=field),
+                self.assertRaisesRegex(broker.BrokerError, "stale"),
+            ):
+                api.execute(saved)
+            self.assertEqual(api.posts, [])
+
+    def test_new_pr_during_validation_and_duplicate_rows_fail_closed(self):
+        for change in ("new", "duplicate", "mismatch"):
+            api = StageAPI()
+            api.add_other()
+            saved = api.prepare()
+            if change == "new":
+                api.others.append(
+                    dict(
+                        api.others[0],
+                        number=101,
+                        head=api.others[0]["head"] | {"ref": BRANCH},
+                    )
+                )
+            elif change == "duplicate":
+                api.others.append(api.others[0])
+            else:
+                api.others[0]["base"]["sha"] = "9" * 40
+            with self.subTest(change=change), self.assertRaises(broker.BrokerError):
+                api.execute(saved)
+            self.assertEqual(api.posts, [])
