@@ -200,7 +200,21 @@ For an advanced partial branch, the broker verifies the branch is exactly one co
 
 ### Ambiguous API results and bounded retry
 
-Content-addressed Git blob creation may be retried once after a transient API error because recreating identical bytes is idempotent and the returned SHA must still exactly match the request. Non-force ref advancement handles an ambiguous API failure by re-reading the branch: it is accepted only if the branch already equals the exact intended commit; otherwise the original failure is propagated.
+The broker retries a transient GitHub API GET at most once, with a 250 ms pause, within its original
+30-second request budget. Each client can spend at most three such retries. Temporary DNS failures,
+disconnects, timeouts and incomplete reads qualify. HTTP denials, malformed JSON and TLS validation
+failures do not. The HTTP client never replays a write. The separate content-addressed blob creator
+can retry identical bytes once and must verify the returned blob ID.
+
+Initial work, resume and update send **one** non-forced ref PATCH. If the old head is still visible,
+the broker waits 250 ms and then 500 ms for at most two more read-only observations. It stops on a
+competing or missing head. After an ambiguous response or a delayed match it checks the candidate
+commit's parent, message, submitted tree ID, changed paths, blob IDs and bot identities. An update
+also requires the canonical PR to point at the candidate. A final ref read must still match.
+
+If confirmation fails, inspect the previous head, candidate, expected tree, current branch and PR.
+Keep the claim intact. An unconfirmed outcome does not authorize a retry. A coordinator must resolve
+missing evidence or a competing update before issuing a fresh command.
 
 The broker does not blindly retry issue creation, milestone creation, PR creation, or arbitrary mutations whose prior success cannot be proven.
 
