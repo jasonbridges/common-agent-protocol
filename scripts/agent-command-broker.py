@@ -433,20 +433,41 @@ class GH:
 
     def pull_files(self, n: int, *, expected_count: int | None = None) -> set[str]:
         """Count GitHub rows before expanding a rename into both affected paths."""
+
+        def checked_path(value: Any) -> str:
+            if (
+                not isinstance(value, str)
+                or not value
+                or "\\" in value
+                or "\0" in value
+                or any(piece in ("", ".", "..") for piece in value.split("/"))
+            ):
+                raise BrokerError("Malformed PR file path")
+            return value
+
         names: set[str] = set()
         previous: set[str] = set()
         for row in self.pages(f"/pulls/{n}/files"):
-            name = row.get("filename") if isinstance(row, dict) else None
-            if not isinstance(name, str) or not name or name in names:
-                raise BrokerError("Malformed or duplicate PR file")
+            if not isinstance(row, dict) or row.get("status") not in (
+                "added",
+                "removed",
+                "modified",
+                "renamed",
+            ):
+                raise BrokerError("Missing or unsupported PR file status")
+            name = checked_path(row.get("filename"))
+            if name in names:
+                raise BrokerError("Duplicate PR file")
             names.add(name)
             if expected_count is not None and len(names) > expected_count:
                 raise BrokerError("Excess PR file list")
-            if row.get("status") == "renamed":
-                old = row.get("previous_filename")
-                if not isinstance(old, str) or not old or old == name:
-                    raise BrokerError("Incomplete PR rename")
+            if row["status"] == "renamed":
+                old = checked_path(row.get("previous_filename"))
+                if old == name or old in previous:
+                    raise BrokerError("Ambiguous PR rename")
                 previous.add(old)
+            elif "previous_filename" in row:
+                raise BrokerError("Unexpected rename metadata")
         if expected_count is not None and len(names) != expected_count:
             raise BrokerError("Incomplete PR file list")
         return names | previous
@@ -1839,13 +1860,14 @@ def _commits_are_bot_authored(
     # GitHub truncates the commit listing at 250. An incomplete history cannot prove identity.
     if type(expected_count) is not int or not 0 < expected_count < 250:
         return False
-    count = 0
-    found_head = False
+    seen: set[str] = set()
     for row in gh.pages(f"/pulls/{pr_number}/commits"):
-        count += 1
-        if count > expected_count or not isinstance(row, dict):
+        sha = row.get("sha") if isinstance(row, dict) else None
+        if not isinstance(sha, str) or not SHA_RE.fullmatch(sha) or sha in seen:
             return False
-        found_head |= row.get("sha") == expected_head
+        seen.add(sha)
+        if len(seen) > expected_count:
+            return False
         commit = row.get("commit")
         if not isinstance(commit, dict):
             return False
@@ -1857,7 +1879,7 @@ def _commits_are_bot_authored(
                 or person.get("email") != get_bot_email()
             ):
                 return False
-    return found_head and count == expected_count
+    return expected_head in seen and len(seen) == expected_count
 
 
 # GitHub serializes these jobs per issue. In that lane, consume the original

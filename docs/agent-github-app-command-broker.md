@@ -195,7 +195,9 @@ the canonical branch in this repository, verifies that it targets `main` and che
 head and branch tip. GitHub supplies the node ID. The caller cannot provide a branch, node ID or query.
 A matching stage needs no PR mutation. The broker still records that it consumed the request.
 
-Promotion checks every changed path, both sides of a rename, commit identities, the issue claim and
+Promotion requires a full, distinct SHA for every bot commit, including the expected head. Only
+added, modified, removed and correctly paired renamed file rows qualify. Missing or ambiguous
+metadata stops promotion. Check every changed path, both sides of a rename, the issue claim and
 scope, open PR collisions and milestone parity. Returning to draft still verifies the target and head, even if a
 technical check has failed. Updating code or recovering an existing PR never changes its stage.
 

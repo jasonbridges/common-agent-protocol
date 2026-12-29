@@ -670,3 +670,54 @@ class TestStageCommands(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(broker.BrokerError):
                 api.execute(saved)
             self.assertEqual(api.posts, [])
+
+    def test_commit_count_requires_distinct_full_object_ids_and_the_head(self):
+        for other in (HEAD, None, "", "a" * 39, "Z" * 40, 1, [], "a" * 41):
+            api = StageAPI()
+            api.pr["commits"] = 2
+            second = deepcopy(api.commits[0])
+            if other is None:
+                del second["sha"]
+            else:
+                second["sha"] = other
+            api.commits.append(second)
+            with (
+                self.subTest(other=other),
+                self.assertRaisesRegex(broker.BrokerError, "commit identity"),
+            ):
+                api.prepare()
+            self.assertEqual(api.posts, [])
+        api = StageAPI()
+        api.pr["commits"] = 2
+        api.commits.insert(0, dict(api.commits[0], sha="9" * 40))
+        api.execute(api.prepare())
+        self.assertFalse(api.pr["draft"])
+
+    def test_ambiguous_file_status_or_rename_metadata_blocks_promotion(self):
+        for fields in (
+            {},
+            {"status": "unknown"},
+            {"status": None},
+            {"status": []},
+            {"status": "modified", "previous_filename": "outside.py"},
+            {"status": "renamed", "previous_filename": "src/a.py"},
+            {"status": "renamed", "previous_filename": "src/../outside.py"},
+            {"status": "renamed", "previous_filename": ["outside.py"]},
+            {"status": "added", "filename": "src//a.py"},
+        ):
+            api = StageAPI()
+            api.file_rows = [{"filename": "src/a.py", **fields}]
+            with self.subTest(fields=fields), self.assertRaises(broker.BrokerError):
+                api.prepare()
+            self.assertEqual(api.posts, [])
+        api = StageAPI()
+        api.file_rows = [
+            {
+                "filename": path,
+                "status": "renamed",
+                "previous_filename": "src/previous.py",
+            }
+            for path in ("src/a.py", "src/other.py")
+        ]
+        with self.assertRaisesRegex(broker.BrokerError, "rename"):
+            api.pull_files(99, expected_count=2)
