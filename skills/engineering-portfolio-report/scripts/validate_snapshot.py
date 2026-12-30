@@ -13,6 +13,7 @@ import json
 import math
 import re
 import sys
+import textwrap
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
@@ -22,6 +23,8 @@ STATUSES = {"complete", "in_flight", "blocked", "not_started", "unknown"}
 STAGES = {"design", "source", "live"}
 LEVELS = {"accepted", "merged", "source_only", "live_qualified", "unverified"}
 SLUG = re.compile(r"^[a-z][a-z0-9-]{1,60}$")
+# The name column is 248 px wide. DejaVu Sans Bold at 19 px averages about 13 px per character.
+CHART_LABEL_COLUMNS = 17
 MAX_STRING = 1200
 
 
@@ -44,7 +47,19 @@ def _aware(value: object, path: str, errors: list[str]) -> datetime | None:
     return parsed
 
 
-def _text(obj: dict, key: str, path: str, errors: list[str], limit: int = MAX_STRING) -> str:
+def chart_label_lines(label: str) -> list[str] | None:
+    """Wrap a label for the chart's name column, or return None if it cannot fit."""
+    lines = textwrap.wrap(
+        label, CHART_LABEL_COLUMNS, break_long_words=False, break_on_hyphens=False
+    )
+    if len(lines) > 2 or any(len(line) > CHART_LABEL_COLUMNS for line in lines):
+        return None
+    return lines
+
+
+def _text(
+    obj: dict, key: str, path: str, errors: list[str], limit: int = MAX_STRING
+) -> str:
     value = obj.get(key)
     if not isinstance(value, str) or not value.strip():
         errors.append(f"{path}.{key}: required nonempty string")
@@ -73,7 +88,10 @@ def _url(value: object, path: str, errors: list[str], fixture: bool) -> None:
         fixture and p.hostname == "example.invalid"
     ):
         errors.append(f"{path}: unsupported evidence host {p.hostname}")
-    if any(term in (p.query + p.fragment).lower() for term in ("token", "signature", "auth=", "key=")):
+    if any(
+        term in (p.query + p.fragment).lower()
+        for term in ("token", "signature", "auth=", "key=")
+    ):
         errors.append(f"{path}: query/fragment may contain a secret")
 
 
@@ -126,18 +144,24 @@ def validate_snapshot(data: object) -> list[str]:
         seen_projects.add(pid)
         for key in ("name", "milestone", "summary", "priority", "decision_needed"):
             _text(project, key, path, errors)
-        if len(str(project.get("name", ""))) > 27 and (
-            not isinstance(project.get("chart_label"), str)
-            or not project.get("chart_label", "").strip()
-            or len(project["chart_label"]) > 27
+        label = project.get("chart_label", project.get("name"))
+        if (
+            not isinstance(label, str)
+            or not label.strip()
+            or chart_label_lines(label) is None
         ):
-            errors.append(f"{path}.chart_label: required concise <= 27-character chart label for long project names")
+            errors.append(
+                f"{path}.chart_label: required concise chart label that fits two lines of "
+                f"{CHART_LABEL_COLUMNS} characters"
+            )
         items = project.get("work_items")
         if not isinstance(items, list) or not items:
             errors.append(f"{path}.work_items: nonempty list required")
             items = []
         if len(items) > 75:
-            errors.append(f"{path}.work_items: exceeds 75; split into more focused projects")
+            errors.append(
+                f"{path}.work_items: exceeds 75; split into more focused projects"
+            )
         local_ids: set[str] = set()
         for wi, item in enumerate(items):
             ip = f"{path}.work_items[{wi}]"
@@ -153,7 +177,11 @@ def validate_snapshot(data: object) -> list[str]:
             seen_items.add(f"{pid}/{iid}")
             for key in ("title", "evidence", "next_step"):
                 _text(item, key, ip, errors)
-            status, stage, level = item.get("status"), item.get("stage"), item.get("evidence_level")
+            status, stage, level = (
+                item.get("status"),
+                item.get("stage"),
+                item.get("evidence_level"),
+            )
             if status not in STATUSES:
                 errors.append(f"{ip}.status: unknown value")
             if stage not in STAGES:
@@ -161,7 +189,11 @@ def validate_snapshot(data: object) -> list[str]:
             if level not in LEVELS:
                 errors.append(f"{ip}.evidence_level: unknown value")
             if status == "complete":
-                required = {"design": "accepted", "source": "merged", "live": "live_qualified"}.get(stage)
+                required = {
+                    "design": "accepted",
+                    "source": "merged",
+                    "live": "live_qualified",
+                }.get(stage)
                 if level != required:
                     errors.append(
                         f"{ip}: complete {stage} requires evidence_level={required}; source-only cannot imply live qualification"
@@ -171,12 +203,20 @@ def validate_snapshot(data: object) -> list[str]:
             _url(item.get("source_url"), f"{ip}.source_url", errors, fixture)
             observed = _aware(item.get("observed_at"), f"{ip}.observed_at", errors)
             if asof and observed and observed > asof + timedelta(minutes=1):
-                errors.append(f"{ip}.observed_at: future observation relative to report")
+                errors.append(
+                    f"{ip}.observed_at: future observation relative to report"
+                )
             if asof and observed and (asof - observed).days > 14:
-                warnings.append(f"{ip}: evidence older than 14 days; mark stale/unknown if necessary")
+                warnings.append(
+                    f"{ip}: evidence older than 14 days; mark stale/unknown if necessary"
+                )
         for di, dep in enumerate(project.get("dependencies", [])):
             dp = f"{path}.dependencies[{di}]"
-            if not isinstance(dep, dict) or dep.get("from") not in local_ids or dep.get("to") not in local_ids:
+            if (
+                not isinstance(dep, dict)
+                or dep.get("from") not in local_ids
+                or dep.get("to") not in local_ids
+            ):
                 errors.append(f"{dp}: unknown from/to work-item ID")
             elif dep["from"] == dep["to"]:
                 errors.append(f"{dp}: self-dependency")
@@ -188,7 +228,11 @@ def validate_snapshot(data: object) -> list[str]:
             for key in ("name", "unit"):
                 _text(metric, key, mp, errors)
             value = metric.get("value")
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or not (-1e12 < value < 1e12):
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not (-1e12 < value < 1e12)
+            ):
                 errors.append(f"{mp}.value: numeric, bounded measurement required")
             sample = metric.get("sample_size")
             if isinstance(sample, bool) or not isinstance(sample, int) or sample <= 0:
@@ -212,9 +256,13 @@ def validate_snapshot(data: object) -> list[str]:
                 except OverflowError:
                     return False
 
-            if has_num and (not numeric(metric["numerator"]) or metric["numerator"] < 0):
+            if has_num and (
+                not numeric(metric["numerator"]) or metric["numerator"] < 0
+            ):
                 errors.append(f"{mp}.numerator: finite nonnegative number required")
-            if has_den and (not numeric(metric["denominator"]) or metric["denominator"] <= 0):
+            if has_den and (
+                not numeric(metric["denominator"]) or metric["denominator"] <= 0
+            ):
                 errors.append(f"{mp}.denominator: finite positive number required")
             if (
                 metric.get("unit") == "%"
@@ -233,13 +281,19 @@ def validate_snapshot(data: object) -> list[str]:
                     # Decimal avoids binary-float drift when checking 1/3 or half-way cases.
                     precision = Decimal(str(value)).as_tuple().exponent
                     if precision < -6:
-                        errors.append(f"{mp}.value: percentage precision exceeds six decimal places")
+                        errors.append(
+                            f"{mp}.value: percentage precision exceeds six decimal places"
+                        )
                     else:
                         expected = (
-                            Decimal(str(metric["numerator"])) * 100 / Decimal(str(metric["denominator"]))
+                            Decimal(str(metric["numerator"]))
+                            * 100
+                            / Decimal(str(metric["denominator"]))
                         ).quantize(Decimal(1).scaleb(precision), rounding=ROUND_HALF_UP)
                         if Decimal(str(value)) != expected:
-                            errors.append(f"{mp}: percentage value inconsistent with numerator/denominator")
+                            errors.append(
+                                f"{mp}: percentage value inconsistent with numerator/denominator"
+                            )
         for ri, risk in enumerate(project.get("risks", [])):
             rp = f"{path}.risks[{ri}]"
             if not isinstance(risk, dict):
@@ -258,7 +312,11 @@ def validate_snapshot(data: object) -> list[str]:
             if not isinstance(obj, dict):
                 errors.append(f"{p}: expected object")
                 continue
-            keys = ("title", "detail") if group == "highlights" else ("question", "recommended_action", "owner")
+            keys = (
+                ("title", "detail")
+                if group == "highlights"
+                else ("question", "recommended_action", "owner")
+            )
             for key in keys:
                 _text(obj, key, p, errors)
             _url(obj.get("source_url"), f"{p}.source_url", errors, fixture)
@@ -269,7 +327,10 @@ def validate_snapshot(data: object) -> list[str]:
 
 def counts(snapshot: dict) -> dict[str, dict[str, int]]:
     return {
-        p["id"]: {s: sum(item["status"] == s for item in p["work_items"]) for s in sorted(STATUSES)}
+        p["id"]: {
+            s: sum(item["status"] == s for item in p["work_items"])
+            for s in sorted(STATUSES)
+        }
         for p in snapshot["projects"]
     }
 

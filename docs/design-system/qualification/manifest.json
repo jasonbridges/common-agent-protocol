@@ -74,11 +74,11 @@
         },
         {
           "path": "skills/engineering-portfolio-report/scripts/render_report.py",
-          "sha256": "2d615ece1b94409b10ffd250064c6be9c5a87c306f6c7177c39014f25a3505bb"
+          "sha256": "e287af8ac50cd9daf91c0df20e40591dde1e899857da99f66d1d36ad136fb61e"
         },
         {
           "path": "skills/engineering-portfolio-report/scripts/validate_snapshot.py",
-          "sha256": "fb99b2d66873b125f691e035944c833ec588e3ba71ec56705f6edd5de5c71b87"
+          "sha256": "ec78331e47f8b4fac283e2c8a91551df5ab27ae98a4ec6ed4fdc7b375efe18ac"
         }
       ],
       "outputs": [
@@ -163,11 +163,11 @@
         },
         {
           "path": "skills/engineering-portfolio-report/scripts/render_report.py",
-          "sha256": "2d615ece1b94409b10ffd250064c6be9c5a87c306f6c7177c39014f25a3505bb"
+          "sha256": "e287af8ac50cd9daf91c0df20e40591dde1e899857da99f66d1d36ad136fb61e"
         },
         {
           "path": "skills/engineering-portfolio-report/scripts/validate_snapshot.py",
-          "sha256": "fb99b2d66873b125f691e035944c833ec588e3ba71ec56705f6edd5de5c71b87"
+          "sha256": "ec78331e47f8b4fac283e2c8a91551df5ab27ae98a4ec6ed4fdc7b375efe18ac"
         }
       ],
       "outputs": [
@@ -196,7 +196,7 @@
           "full",
           "800px"
         ],
-        "notes": "Full 1040px and 800px; all three Letter report pages inspected. States and 5/2 denominators agree with seven-item source; metadata/chips/figures readable. See QA.md and render-receipt.json for exact artifact identities and evidence limits."
+        "notes": "Full 1040px and 800px inspected 2026-12-14 by the author. All three Letter pages of the current portfolio.pdf (sha256 c09e6f91) inspected 2026-12-30 by the Claude Code session that took over the PR; results per page in QA.md. States and 5/2 denominators agree with seven-item source; metadata/chips/figures readable. See QA.md and render-receipt.json for exact artifact identities and evidence limits."
       }
     },
     {

@@ -19,7 +19,12 @@ from render_report import (  # noqa: E402
     render_dependency_diagrams,
     render_html,
 )
-from validate_snapshot import SnapshotError, counts, validate_snapshot  # noqa: E402
+from validate_snapshot import (  # noqa: E402
+    SnapshotError,
+    chart_label_lines,
+    counts,
+    validate_snapshot,
+)
 
 
 class SkillContractTests(unittest.TestCase):
@@ -381,6 +386,37 @@ class SkillContractTests(unittest.TestCase):
             self.assertIn("dependency-project-orion-title", ids)
             self.assertIn("dependency-project-atlas-title", ids)
 
+    def test_newer_graphviz_space_attribute_is_removed(self) -> None:
+        svg = accessible_dependency_svg(
+            '<svg><g id="a"><text xml:space="preserve" x="1">A</text></g></svg>',
+            "Q?",
+            "D",
+        )
+        self.assertNotIn("xml:space", svg)
+        self.assertIn('<text x="1">A</text>', svg)
+
+    def test_chart_labels_wrap_inside_the_name_column(self) -> None:
+        self.assertEqual(["Project Orion"], chart_label_lines("Project Orion"))
+        self.assertEqual(
+            ["Customer Billing", "Migration"],
+            chart_label_lines("Customer Billing Migration"),
+        )
+        self.assertIsNone(chart_label_lines("Internationalization"))
+        self.assertIsNone(chart_label_lines("one two three four " * 4))
+        data = json.loads(
+            (
+                ROOT.parents[1]
+                / "docs/design-system/qualification/fixtures/portfolio.json"
+            ).read_text()
+        )
+        data["projects"][0]["chart_label"] = "x" * 74
+        with self.assertRaisesRegex(SnapshotError, "chart_label"):
+            validate_snapshot(data)
+        data["projects"][0]["chart_label"] = "Customer Billing Migration"
+        svg = chart_svg(data)
+        self.assertIn(">Customer Billing</text>", svg)
+        self.assertIn(">Migration</text>", svg)
+
     def test_actual_graphviz_segments_and_ports_are_normal(self) -> None:
         import re
         import shutil
@@ -389,6 +425,8 @@ class SkillContractTests(unittest.TestCase):
 
         if shutil.which("dot") is None:
             self.skipTest("Graphviz unavailable in isolated environment")
+        if graphviz_version() != "2.43.0":
+            self.skipTest("port geometry is qualified with Graphviz 2.43.0 only")
         fixture = (
             ROOT.parents[1] / "docs/design-system/qualification/fixtures/portfolio.json"
         )

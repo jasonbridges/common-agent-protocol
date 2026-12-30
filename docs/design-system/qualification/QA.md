@@ -57,11 +57,25 @@ Raw Mermaid CSS and marker definitions fail the strict publication subset. The b
 
 The actual OpenSCAD STL contains **532 nondegenerate triangles**, is closed and consistently oriented, has bounds **(-30, -18, -1.5) to (30, 18, 1.5) mm**, and has volume **6404.722705 mm³**. That agrees with two 64-sided Ø4 through-holes in the source model. Bounds/manifold/volume do not independently identify every geometric feature in arbitrary replacements; the source hashes and exact replay are part of this qualification. No material, tolerance, manufacturing, slicer, mechanical load or physical-fit claim is made.
 
+## Print inspection of the current report
+
+On 2026-12-30 the Claude Code session that took over this pull request opened `exports/portfolio.pdf` at SHA-256 `c09e6f916cf08a409c9c3d4736255facc59110fb05567b974c1e6a533cbf5c64`. This is an inspection by the implementer, not an approval.
+
+| Page | What was checked | Result |
+| --- | --- | --- |
+| 1 | Header, five totals (2, 1, 2, 2, 0 of 7), Figure 1 with 5 and 2 items on one scale | Pass. Nothing is clipped or overlaps. |
+| 2 | Project Orion table with five deliverables, Figure 2 with five nodes and five arrows | Pass. Arrows enter and leave the shapes at a right angle. |
+| 3 | Rest of Orion, Project Atlas table, highlights, decisions, footer | Pass. The Orion card continues from page 2 without a lost line. |
+
 ## Publication boundary
 
-The current static checker, corrected for the same-line metadata finding at source commit `5d6a770b4d4e733e30ee3b0b981c9aec1c8126ad`, has SHA-256 `0976daca9a415ae26eb364705ccddedfe0ae75c4fceab6f2a2427d071a1013a7`. The earlier checker SHA-256 `9161a5c00f2cc8cfcd5665752f9b604190eb9f5653c7d562b7897914793b1174` identifies only the historical qualification and dated consumer receipt; it is not the current checker identity. The token file remains SHA-256 `e262908ccb40f8e7cf108a150670dd49405e800e3ebe2d75cd3f38b1c1ba298e`. The actual [Periscope consumer example](consumer-example.md) separately records main-tree provenance and preserved output comparisons. It does not turn these synthetic renderer fixtures into hardware evidence or adopt this unreviewed CAP candidate.
+The current static checker has SHA-256 `a492677769b0ed6aa69f469df6cbf8599ffb047ade70d94244c191def5ce9183`. It ignores HTML comments outside code and checks the outer target of linked images. The checker of source commit `5d6a770b4d4e733e30ee3b0b981c9aec1c8126ad` had SHA-256 `0976daca9a415ae26eb364705ccddedfe0ae75c4fceab6f2a2427d071a1013a7`. The earlier checker SHA-256 `9161a5c00f2cc8cfcd5665752f9b604190eb9f5653c7d562b7897914793b1174` identifies only the historical qualification and dated consumer receipt; it is not the current checker identity. The token file remains SHA-256 `e262908ccb40f8e7cf108a150670dd49405e800e3ebe2d75cd3f38b1c1ba298e`. The actual [Periscope consumer example](consumer-example.md) separately records main-tree provenance and preserved output comparisons. It does not turn these synthetic renderer fixtures into hardware evidence or adopt this unreviewed CAP candidate.
 
 ## Regression and repository checks
+
+**Changes after the locked run.** The review fixes of 2026-12-30 changed the checker, the snapshot validator and the report renderer. They were tested outside the locked image: 117 tests ran, 113 passed and 4 were skipped because they need Graphviz 2.43.0, Mermaid, WeasyPrint or the locked runtime. The status chart is byte-identical to the one in the committed exports. The renderer now also removes `xml:space`, which the committed Graphviz SVG does not contain. The locked image was not available, and it could not be rebuilt: Debian no longer serves the pinned `chromium=156.0.8078.149-1~deb12u1`. A new exact replay needs either the original image or a new runtime lock.
+
+The paragraph below describes the earlier locked run.
 
 The complete post-review CAP suite at source commit `5d6a770b4d4e733e30ee3b0b981c9aec1c8126ad` executed inside the qualified offline image: **112 tests passed, zero skipped**. The previous 109-test result belongs to the pre-correction source at `5e9b513f0ee48805cc05d3efe19cdeaf1cae08d2`. The newly exercised boundaries include actual Graphviz segment/port geometry, version mismatch before output creation, unique IDs across multiple embedded figures, real PDF byte reproduction under different caller epochs, absence of heading-only pages, real Mermaid arrow preservation and rejection profiles, CAD projection retention and invalid-input rejection, runtime mismatch before writes, and the real four-figure package manifest. The original manifest/parser/token tests remain in the suite.
 

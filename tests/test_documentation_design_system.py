@@ -178,6 +178,60 @@ class DocumentationTests(unittest.TestCase):
         )
         self.rejects("missing metadata qualification")
 
+    def test_targets_of_nested_wrapped_and_later_links(self):
+        for text in (
+            "[![Alt](../docs/architecture.md)](missing.svg)",
+            "[text [nested] text](missing.svg)",
+            "[wrapped\ntext](missing.svg)",
+            "```one line```\n[later](missing.svg)",
+        ):
+            with self.subTest(text=text):
+                self.assertIn("missing.svg", verify.markdown_targets(text)[1])
+        for text in (
+            "\\[not a link](missing.svg)",
+            "`[code](missing.svg)`",
+            "<!-- [comment](missing.svg) -->",
+            "[open\n\nnext](missing.svg)",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual([], verify.markdown_targets(text)[1])
+
+    def test_comments_are_not_metadata_links_or_anchors(self):
+        path = self.root / "docs/architecture.md"
+        original = path.read_text()
+        for field in verify.FIELDS:
+            start = original.lower().index(field.lower())
+            line = original[
+                original.rfind("\n", 0, start) + 1 : original.index("\n", start)
+            ]
+            label = line[: line.index(":")] + ":" + ("**" if ":**" in line else "")
+            for hidden in (f"<!--\n{line}\n-->", f"{label} <!-- TODO -->"):
+                with self.subTest(field=field, hidden=hidden):
+                    path.write_text(original.replace(line, hidden))
+                    with self.assertRaisesRegex(
+                        verify.ValidationError, "missing metadata"
+                    ):
+                        self.run_check()
+        path.write_text(original)
+        self.run_check()
+        self.assertEqual(
+            {"visible"},
+            verify.markdown_anchors(
+                '<!--\n# Hidden\n<a id="gone"></a>\n-->\n# Visible'
+            ),
+        )
+        index = self.root / "docs/INDEX.md"
+        index.write_text(
+            "# Documentation\n\n<!-- [Architecture](architecture.md) -->\n"
+        )
+        with self.assertRaisesRegex(verify.ValidationError, "not linked"):
+            self.run_check()
+
+    def test_comment_syntax_inside_code_stays_visible(self):
+        text = "`<!--` [one](a.md)\n```\n<!--\n```\n[two](b.md)\n<!-- x\ny --> [three](c.md)"
+        self.assertEqual(["a.md", "b.md", "c.md"], verify.markdown_targets(text)[1])
+        self.assertEqual(7, len(verify.without_comments(text).split("\n")))
+
     def test_manifest_path_escape_and_symlink(self):
         outside = Path(self.temp.name) / "outside.svg"
         outside.write_text(SAFE_SVG)

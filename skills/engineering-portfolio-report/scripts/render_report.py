@@ -20,7 +20,7 @@ import sys
 import textwrap
 from pathlib import Path
 
-from validate_snapshot import SnapshotError, counts, load_snapshot
+from validate_snapshot import SnapshotError, chart_label_lines, counts, load_snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
 THEME = json.loads((ROOT / "assets" / "theme-tokens.json").read_text(encoding="utf-8"))
@@ -95,9 +95,11 @@ def chart_svg(data: dict) -> str:
     for i, p in enumerate(projects):
         y = 88 + i * 110
         n = len(p["work_items"])
-        svg.append(
-            f'<text x="12" y="{y + 12}" font-size="19" fill="{COLOR["ink"]}" font-weight="bold" font-family="DejaVu Sans">{E(p.get("chart_label", p["name"]))}</text>'
-        )
+        label = p.get("chart_label", p["name"])
+        for k, line in enumerate(chart_label_lines(label) or [label]):
+            svg.append(
+                f'<text x="12" y="{y + 12 + k * 24}" font-size="19" fill="{COLOR["ink"]}" font-weight="bold" font-family="DejaVu Sans">{E(line)}</text>'
+            )
         xpos = 260.0
         for j, status in enumerate(ORDER):
             value = sums[p["id"]][status]
@@ -384,6 +386,9 @@ def accessible_dependency_svg(
         raise RuntimeError("unsupported Graphviz SVG declaration")
     if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]*", prefix):
         raise RuntimeError("invalid Graphviz SVG identifier prefix")
+    # Newer Graphviz releases add this inert attribute, which the strict SVG
+    # subset does not include. Release 2.43.0 does not emit it.
+    svg = svg.replace(' xml:space="preserve"', "")
     # Multiple dependency diagrams can share one report DOM. Namespace every
     # Graphviz ID, including node/edge IDs, before adding accessible references.
     svg = re.sub(r'\bid="([^"]+)"', lambda m: f'id="{prefix}-{E(m[1])}"', svg)

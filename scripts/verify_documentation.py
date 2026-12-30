@@ -70,7 +70,7 @@ SVG_ELEMENTS = {
     "line": {"x1", "y1", "x2", "y2"},
 }
 FENCE = re.compile(r"^\s*(" + chr(96) + r"{3,}|~{3,})(.*)$")
-INLINE_LINK = re.compile(r"(?<!\\)\[[^\]\n]*\]\(\s*(?:<([^>\n]+)>|([^\s)\n]+))")
+LINK_TARGET = re.compile(r"\(\s*(?:<([^>\n]+)>|([^\s)\n]+))")
 REFERENCE_DEF = re.compile(r"(?m)^\s{0,3}\[([^\]\n]+)\]:\s*(?:<([^>\n]+)>|([^\s\n]+))")
 REFERENCE_USE = re.compile(r"(?<!\\)\[([^\]\n]+)\]\[([^\]\n]*)\]")
 HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$")
@@ -290,12 +290,94 @@ def check_svg(path: Path) -> None:
         )
 
 
+def fence_open(line: str) -> re.Match | None:
+    """Match an opening fence; a one-line backtick span is not a fence."""
+    m = FENCE.match(line)
+    return None if m and m[1][0] == chr(96) and chr(96) in m[2] else m
+
+
+def without_comments(text: str) -> str:
+    """Blank HTML comments outside code and keep every line boundary.
+
+    An unclosed comment hides the rest of the document, as it does on GitHub.
+    """
+    marker = None
+    commented = False
+    result = []
+    for line in text.splitlines():
+        if marker:
+            m = FENCE.match(line)
+            if (
+                m
+                and m[1][0] == marker[0]
+                and len(m[1]) >= len(marker)
+                and not m[2].strip()
+            ):
+                marker = None
+            result.append(line)
+            continue
+        opening = None if commented else fence_open(line)
+        if opening:
+            marker = opening[1]
+            result.append(line)
+            continue
+        kept = []
+        position = 0
+        while position < len(line):
+            if commented:
+                end = line.find("-->", position)
+                if end < 0:
+                    break
+                commented = False
+                position = end + 3
+            elif line.startswith("<!--", position):
+                commented = True
+                position += 4
+            elif line[position] == chr(96):
+                run = re.match(chr(96) + "+", line[position:])[0]
+                span = re.match(
+                    re.escape(run)
+                    + rf"(?!{chr(96)}).*?(?<!{chr(96)}){run}(?!{chr(96)})",
+                    line[position:],
+                )
+                code = span[0] if span else run
+                kept.append(code)
+                position += len(code)
+            else:
+                kept.append(line[position])
+                position += 1
+        result.append("".join(kept))
+    return "\n".join(result)
+
+
+def inline_links(text: str) -> list[str]:
+    """Return targets of inline links, including nested images and wrapped text."""
+    links = []
+    for block in re.split(r"\n[ \t]*\n", text):
+        opened = 0
+        position = 0
+        while position < len(block):
+            char = block[position]
+            if char == "\\":
+                position += 2
+                continue
+            if char == "[":
+                opened += 1
+            elif char == "]" and opened:
+                opened -= 1
+                target = LINK_TARGET.match(block, position + 1)
+                if target:
+                    links.append(target[1] or target[2])
+            position += 1
+    return links
+
+
 def visible_markdown(text: str, *, strip_inline_code: bool = True) -> str:
     """Remove fenced and inline code, not ordinary headings or prose."""
     marker = None
     result = []
-    for line in text.splitlines():
-        m = FENCE.match(line)
+    for line in without_comments(text).splitlines():
+        m = FENCE.match(line) if marker else fence_open(line)
         if marker:
             if (
                 m
@@ -323,9 +405,9 @@ def markdown_anchors(raw: str) -> set[str]:
     marker = None
     result = set()
     seen = {}
-    lines = raw.splitlines()
+    lines = without_comments(raw).splitlines()
     for index, line in enumerate(lines):
-        m = FENCE.match(line)
+        m = FENCE.match(line) if marker else fence_open(line)
         if marker:
             if (
                 m
@@ -372,7 +454,7 @@ def markdown_targets(text: str) -> tuple[list[str], list[str]]:
     for match in REFERENCE_DEF.finditer(content):
         definitions[match[1].casefold()] = match[2] or match[3]
     content = REFERENCE_DEF.sub("", content)
-    links = [m[1] or m[2] for m in INLINE_LINK.finditer(content)]
+    links = inline_links(content)
     for match in REFERENCE_USE.finditer(content):
         label = (match[2] or match[1]).casefold()
         require(label in definitions, f"missing Markdown reference definition: {label}")
