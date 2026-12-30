@@ -447,6 +447,7 @@ class GH:
 
         names: set[str] = set()
         previous: set[str] = set()
+        statuses: dict[str, str] = {}
         for row in self.pages(f"/pulls/{n}/files"):
             if not isinstance(row, dict) or row.get("status") not in (
                 "added",
@@ -456,8 +457,14 @@ class GH:
             ):
                 raise BrokerError("Missing or unsupported PR file status")
             name = checked_path(row.get("filename"))
-            if name in names:
+            # GitHub reports a type change, such as a symlink that becomes a file, as
+            # one removed and one added row. Its changed_files counts that path once.
+            if name in names and {statuses[name], row["status"]} != {
+                "added",
+                "removed",
+            }:
                 raise BrokerError("Duplicate PR file")
+            statuses[name] = "type change" if name in names else row["status"]
             names.add(name)
             if expected_count is not None and len(names) > expected_count:
                 raise BrokerError("Excess PR file list")
@@ -1171,8 +1178,9 @@ def _validate_scope_and_collisions(
         gh.pages("/pulls?state=open")
         if graph is None
         else (
-            {"number": n, "head": {"ref": identity[1]}}
-            for n, identity in graph.pulls.items()
+            # A fork cannot hold a claim, whatever its branch is called.
+            {"number": n, "head": {"ref": row[1] if row[0] == get_repo() else ""}}
+            for n, row in list(graph.pulls.items())
         )
     )
     for pr in inventory:
@@ -1186,13 +1194,15 @@ def _validate_scope_and_collisions(
             other_files = gh.pull_files(number)
         else:
             detail = gh.get(f"/pulls/{number}")
-            if (
-                not isinstance(detail, dict)
-                or detail.get("number") != number
-                or detail.get("state") != "open"
-                or _stage_identity(detail) != graph.pulls[number]
-            ):
-                raise BrokerError("Other PR changed during promotion")
+            if not isinstance(detail, dict) or detail.get("number") != number:
+                raise BrokerError("Incomplete PR detail")
+            if detail.get("state") == "closed":
+                # It closed during this scan and can no longer collide.
+                graph.pulls.pop(number)
+                continue
+            if detail.get("state") != "open":
+                raise BrokerError("Incomplete PR detail")
+            graph.pulls[number] = _stage_identity(detail)
             other_files = gh.pull_files(number, expected_count=_stage_count(detail))
             graph.files[number] = sorted(other_files)
         other_exclusive: set[str] = set()
@@ -1995,6 +2005,8 @@ def _stage_identity(pr: dict[str, Any]) -> tuple[str, ...]:
     for key in ("head", "base"):
         ref = pr.get(key) or {}
         repo = (ref.get("repo") or {}).get("full_name")
+        if key == "head" and "repo" in ref and ref["repo"] is None:
+            repo = "(deleted fork)"
         sha = ref.get("sha")
         if (
             not isinstance(sha, str)
@@ -2031,18 +2043,17 @@ class StageScope:
     """Only promotion requires the complete mutable coordination graph."""
 
     pulls: dict[int, tuple[str, ...]]
-    main: str
     owners: dict[int, str] = field(default_factory=dict)
     files: dict[int, list[str]] = field(default_factory=dict)
 
-    def recheck(self, gh: GH) -> None:
-        for number, body in self.owners.items():
-            if _open_issue(gh, number).get("body") != body:
-                raise BrokerError(
-                    "PR ownership or reciprocal scope changed during promotion"
-                )
+    def changed(self, gh: GH) -> bool:
+        """Report whether an owner issue or an open PR moved since the scan."""
         if _stage_prs(gh) != self.pulls:
-            raise BrokerError("Open PR heads or bases changed during promotion")
+            return True
+        return any(
+            _open_issue(gh, number).get("body") != body
+            for number, body in self.owners.items()
+        )
 
 
 def _stage_plan(
@@ -2054,15 +2065,12 @@ def _stage_plan(
     if graph is not None:
         target.update(
             base=_stage_identity(pr),
-            main=graph.main,
             changed_files=pr.get("changed_files"),
             commits=pr.get("commits"),
             issue_body=issue.get("body"),
             issue_milestone=(issue.get("milestone") or {}).get("number"),
             milestone=(pr.get("milestone") or {}).get("number"),
-            pulls=graph.pulls,
-            owners=graph.owners,
-            files=graph.files,
+            files=graph.files[pr["number"]],
         )
     raw = json.dumps(
         [_stage_key(cmd), target], sort_keys=True, separators=(",", ":")
@@ -2150,6 +2158,20 @@ def _validate_stage_promotion(
         raise BrokerError("Issue and PR milestones must match before promotion")
 
 
+def _scan_stage_promotion(
+    gh: GH, cmd: V2Command, pr: dict[str, Any], branch: str
+) -> StageScope:
+    """Check the PR against every open PR as it is now."""
+    graph = StageScope(_stage_prs(gh))
+    if (
+        graph.pulls.get(pr["number"]) != _stage_identity(pr)
+        or sum(row[:2] == (get_repo(), branch) for row in graph.pulls.values()) != 1
+    ):
+        raise BrokerError("PR changed before promotion")
+    _validate_stage_promotion(gh, cmd, pr, branch, graph)
+    return graph
+
+
 def validate_pr_stage(
     gh: GH, cmd: V2Command
 ) -> tuple[
@@ -2163,7 +2185,9 @@ def validate_pr_stage(
     matches = [
         pr
         for pr in gh.pages("/pulls?state=open")
-        if isinstance(pr, dict) and (pr.get("head") or {}).get("ref") == branch
+        if isinstance(pr, dict)
+        and (pr.get("head") or {}).get("ref") == branch
+        and ((pr["head"].get("repo") or {}).get("full_name") == get_repo())
     ]
     if len(matches) != 1 or matches[0].get("number") != cmd.payload["pr_number"]:
         raise BrokerError(
@@ -2174,13 +2198,7 @@ def validate_pr_stage(
     graph = None
     # Scope, milestone or CI failures must not prevent a return to draft.
     if cmd.operation == "pr.mark_ready" and pr["draft"] and not receipts:
-        graph = StageScope(_stage_prs(gh), gh.main_sha())
-        if (
-            graph.pulls.get(pr["number"]) != _stage_identity(pr)
-            or sum(identity[1] == branch for identity in graph.pulls.values()) != 1
-        ):
-            raise BrokerError("PR changed before promotion")
-        _validate_stage_promotion(gh, cmd, pr, branch, graph)
+        graph = _scan_stage_promotion(gh, cmd, pr, branch)
         if issue.get("body") != _check_stage_source(gh, cmd).get("body"):
             raise BrokerError("Issue scope changed during promotion")
     return issue, pr, graph, receipts
@@ -2214,6 +2232,36 @@ def _write_pr_stage(gh: GH, cmd: V2Command, pr: dict[str, Any], draft: bool) -> 
         raise BrokerError(
             "PR stage mutation returned an unexpected target, head or state"
         )
+
+
+def _recheck_reserved_stage(
+    gh: GH,
+    cmd: V2Command,
+    pr: dict[str, Any],
+    graph: StageScope | None,
+    plan: str,
+    reservation: int,
+) -> dict[str, Any]:
+    """Verify the reservation, the target and any scope that moved since the scan."""
+    branch = pr["head"]["ref"]
+    # Other PRs and main move all the time. Scan again if they did, and refuse only
+    # what the new scan refuses. GitHub offers no lock for the short time after it.
+    if graph is not None and graph.changed(gh):
+        graph = _scan_stage_promotion(gh, cmd, _stage_target(gh, cmd, branch), branch)
+    issue = _check_stage_source(gh, cmd)
+    history = _stage_history(gh, cmd, issue)
+    if history != [
+        (reservation, {**_stage_key(cmd), "plan": plan, "state": "uncertain"})
+    ]:
+        raise BrokerError("Stage reservation could not be verified")
+    live = _stage_target(gh, cmd, branch)
+    if _stage_plan(cmd, issue, live, graph) != plan:
+        raise BrokerError("Stage target, base or ownership changed during validation")
+    if graph is not None and (live.get("milestone") or {}).get(
+        "number"
+    ) != _issue_milestone(issue):
+        raise BrokerError("Milestone parity changed before promotion")
+    return live
 
 
 def mutate_pr_stage(gh: GH, cmd: V2Command, expected_plan: Any) -> str:
@@ -2254,41 +2302,38 @@ def mutate_pr_stage(gh: GH, cmd: V2Command, expected_plan: Any) -> str:
         f"PR #{number} at {head} — {cmd.operation} from comment {cmd.comment_id}. "
         "Until confirmed, inspect state and do not replay.",
     )
-    # Recheck the mutable graph after the reservation, then read the latest owner
-    # intent and our exact receipt. No success or reviewer request on uncertainty.
-    if graph is not None:
-        graph.recheck(gh)
-    issue = _check_stage_source(gh, cmd)
-    history = _stage_history(gh, cmd, issue)
-    if history != [
-        (reservation, {**_stage_key(cmd), "plan": plan, "state": "uncertain"})
-    ]:
-        raise BrokerError("Stage reservation could not be verified")
-    live = _stage_target(gh, cmd, branch)
-    if _stage_plan(cmd, issue, live, graph) != plan:
-        raise BrokerError("Stage target, base or ownership changed during validation")
-    if graph is not None and (live.get("milestone") or {}).get(
-        "number"
-    ) != _issue_milestone(issue):
-        raise BrokerError("Milestone parity changed before promotion")
-    if graph is not None and gh.main_sha() != graph.main:
-        raise BrokerError("Main moved during promotion")
+    try:
+        live = _recheck_reserved_stage(gh, cmd, pr, graph, plan, reservation)
+    except (BrokerError, OSError, ValueError) as exc:
+        # The refusal stands even if this note cannot be stored.
+        with contextlib.suppress(BrokerError, OSError, ValueError):
+            _record_stage(
+                gh,
+                cmd,
+                plan,
+                "refused",
+                f"PR #{number} keeps its stage. A check failed before the stage change was sent. "
+                "Correct the cause and use a fresh owner comment.",
+            )
+        raise BrokerError(f"PR #{number} keeps its stage: {exc}") from exc
     try:
         _write_pr_stage(gh, cmd, live, draft)
         observed = _stage_target(gh, cmd, branch)
         if observed["node_id"] != live["node_id"] or observed["draft"] is not draft:
             raise BrokerError("Stage readback mismatch")
-        if graph is not None and (
-            observed["base"].get("sha") != live["base"]["sha"]
-            or gh.main_sha() != graph.main
-        ):
-            raise BrokerError("Stage base changed during mutation")
     except (BrokerError, OSError, ValueError) as exc:
         raise BrokerError(
             f"PR #{number} stage unconfirmed. Inspect its head and state. Do not replay."
         ) from exc
 
     result = f"PR #{number} marked {stage} at {head}"
+    review_error = None
+    if not draft:
+        # Ask for the review first. A lost receipt must not leave a ready PR without a reviewer.
+        try:
+            _ensure_reviewer_if_ready(gh, observed)
+        except (BrokerError, OSError, ValueError) as exc:
+            review_error = exc
     try:
         _record_stage(
             gh, cmd, plan, "confirmed", f"BOT BROKER STAGE SUCCESS\n\n{result}"
@@ -2297,13 +2342,10 @@ def mutate_pr_stage(gh: GH, cmd: V2Command, expected_plan: Any) -> str:
         raise BrokerError(
             f"{result}. Could not confirm the issue receipt. Do not replay."
         ) from exc
-    if not draft:
-        try:
-            _ensure_reviewer_if_ready(gh, observed)
-        except (BrokerError, OSError, ValueError) as exc:
-            raise BrokerError(
-                f"PR #{number} is ready at {head}. Verify the owner review request."
-            ) from exc
+    if review_error is not None:
+        raise BrokerError(
+            f"PR #{number} is ready at {head}. Verify the owner review request."
+        ) from review_error
     return result
 
 

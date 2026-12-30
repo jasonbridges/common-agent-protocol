@@ -8,6 +8,7 @@ import json
 import sys
 import unittest
 from copy import deepcopy
+from itertools import product
 from pathlib import Path
 from unittest.mock import patch
 
@@ -250,7 +251,7 @@ class TestStageCommands(unittest.TestCase):
                     "/issues/362/comments",
                 ]
                 if not draft:
-                    expected.append("/pulls/99/requested_reviewers")
+                    expected.insert(2, "/pulls/99/requested_reviewers")
                 self.assertEqual(paths, expected)
                 mutation_body = api.posts[1][1]
                 self.assertEqual(mutation_body["variables"], {"id": "live-node"})
@@ -258,7 +259,7 @@ class TestStageCommands(unittest.TestCase):
                     f"change: {mutation}(input: {{pullRequestId: $id}})",
                     mutation_body["query"],
                 )
-                self.assertIn(HEAD, api.posts[2][1]["body"])
+                self.assertIn(HEAD, api.posts[-1][1]["body"])
                 api.posts.clear()
                 self.assertIn("already", api.execute(saved))
                 self.assertEqual(api.posts, [])
@@ -463,8 +464,9 @@ class TestStageCommands(unittest.TestCase):
             api.execute(saved)
         self.assertIs(api.pr["draft"], False)
         self.assertEqual(
-            api.posts[-1], ("/pulls/99/requested_reviewers", {"reviewers": [OWNER]})
+            api.posts[-2], ("/pulls/99/requested_reviewers", {"reviewers": [OWNER]})
         )
+        self.assertIn("STAGE SUCCESS", api.posts[-1][1]["body"])
 
     def test_old_intent_cannot_reverse_a_newer_command_at_the_same_head(self):
         for initial in (True, False):
@@ -580,46 +582,138 @@ class TestStageCommands(unittest.TestCase):
             api.prepare()
         self.assertEqual(api.posts, [])
 
-    def test_other_head_base_or_reciprocal_change_after_scan_stops_write(self):
-        for change in (
-            "head",
-            "main",
-            "reciprocal",
-            "source",
-            "newer",
-            "other",
-            "receipt",
+    def test_change_after_the_reservation_stops_only_an_invalid_promotion(self):
+        for change, allowed in (
+            ("head", True),
+            ("main", True),
+            ("closed", True),
+            ("reciprocal", False),
+            ("collision", False),
+            ("source", False),
+            ("newer", False),
+            ("receipt", False),
         ):
             api = StageAPI()
             api.add_other()
+            if change == "collision":
+                other = api.others.pop()
+                api.source["body"] = api.source["body"].replace(
+                    "Coordination-Exception: #363", ""
+                )
             saved = api.prepare()
             post = api.post
+            changed = []
+            blocker = other if change == "collision" else None
 
-            def skew(path, payload, api=api, post=post, change=change):
+            def skew(
+                path,
+                payload,
+                api=api,
+                post=post,
+                change=change,
+                changed=changed,
+                blocker=blocker,
+            ):
                 result = post(path, payload)
+                if changed:
+                    return result
+                changed.append(path)
                 if change == "head":
                     api.others[0]["head"]["sha"] = "e" * 40
                 elif change == "main":
                     api.main = "f" * 40
+                elif change == "closed":
+                    api.others.clear()
                 elif change == "reciprocal":
                     api.owner["body"] = api.owner["body"].replace(
                         "Coordination-Exception: #362", ""
                     )
+                elif change == "collision":
+                    api.others.append(blocker)
                 elif change == "source":
                     api.source["body"] += "\nChanged"
                 elif change == "newer":
                     api.event("pr.mark_draft")
-                elif change == "other":
-                    api.others.clear()
                 else:
                     api.comments[-1]["user"]["login"] = "untrusted"
                 return result
 
             with self.subTest(change=change), patch.object(api, "post", skew):
-                with self.assertRaises(broker.BrokerError):
+                if allowed:
                     api.execute(saved)
-                self.assertEqual([p for p, _ in api.posts], ["/issues/362/comments"])
+                    self.assertFalse(api.pr["draft"])
+                    continue
+                with self.assertRaisesRegex(broker.BrokerError, "keeps its stage"):
+                    api.execute(saved)
+                self.assertEqual(
+                    [p for p, _ in api.posts], ["/issues/362/comments"] * 2
+                )
+                self.assertIn(
+                    "before the stage change was sent", api.posts[1][1]["body"]
+                )
                 self.assertTrue(api.pr["draft"])
+
+    def test_pr_that_moves_or_closes_during_the_scan_is_read_again(self):
+        for state in ("open", "closed"):
+            api = StageAPI()
+            api.add_other()
+            saved = api.prepare()
+            get = api.get
+
+            def moved(path, api=api, get=get, state=state):
+                if path == "/pulls/100":
+                    api.others[0]["head"]["sha"] = "e" * 40
+                    row = get(path) | {"state": state}
+                    if state == "closed":
+                        api.others.clear()
+                    return row
+                return get(path)
+
+            with self.subTest(state=state), patch.object(api, "get", moved):
+                api.execute(saved)
+                self.assertFalse(api.pr["draft"])
+
+    def test_forks_do_not_block_stage_changes(self):
+        for operation, repo in product(
+            ("pr.mark_ready", "pr.mark_draft"), ({"full_name": "someone/fork"}, None)
+        ):
+            api = StageAPI(draft=operation == "pr.mark_ready")
+            api.add_other()
+            api.others[0]["head"].update(ref=BRANCH, repo=repo)
+            api.others[0]["changed_files"] = 1
+            pages = api.pages
+
+            def other_files(path, pages=pages):
+                if path == "/pulls/100/files":
+                    return [{"filename": "docs/z.md", "status": "added"}]
+                return pages(path)
+
+            with (
+                self.subTest(operation=operation, repo=repo),
+                patch.object(api, "pages", other_files),
+            ):
+                api.execute(api.prepare(operation))
+                self.assertIs(api.pr["draft"], operation == "pr.mark_draft")
+
+    def test_type_change_counts_as_one_path(self):
+        api = StageAPI()
+        rows = [
+            {"filename": "src/a.py", "status": "removed"},
+            {"filename": "src/a.py", "status": "added"},
+        ]
+        for order in (rows, rows[::-1]):
+            api.file_rows = order
+            self.assertEqual({"src/a.py"}, api.pull_files(99, expected_count=1))
+        api.file_rows = [*rows, rows[0]]
+        with self.assertRaisesRegex(broker.BrokerError, "Duplicate"):
+            api.pull_files(99, expected_count=1)
+
+    def test_lost_receipt_does_not_lose_the_review_request(self):
+        api = StageAPI()
+        api.response_error = "lost-receipt"
+        with self.assertRaisesRegex(broker.BrokerError, "issue receipt"):
+            api.execute(api.prepare())
+        self.assertIn("/pulls/99/requested_reviewers", [p for p, _ in api.posts])
 
     def test_receipt_from_an_unrelated_user_has_no_authority(self):
         api = StageAPI()
@@ -631,27 +725,21 @@ class TestStageCommands(unittest.TestCase):
         api.execute(saved)
         self.assertFalse(api.pr["draft"])
 
-    def test_stable_pr_base_can_precede_main_but_neither_may_move(self):
+    def test_main_may_move_but_the_target_base_may_not(self):
         api = StageAPI()
+        saved = api.prepare()
         api.main = "f" * 40
-        api.execute(api.prepare())
+        api.execute(saved)
         self.assertFalse(api.pr["draft"])
-        for field in ("base", "main"):
-            api = StageAPI()
-            saved = api.prepare()
-            if field == "base":
-                api.pr["base"]["sha"] = "f" * 40
-            else:
-                api.main = "f" * 40
-            with (
-                self.subTest(field=field),
-                self.assertRaisesRegex(broker.BrokerError, "stale"),
-            ):
-                api.execute(saved)
-            self.assertEqual(api.posts, [])
+        api = StageAPI()
+        saved = api.prepare()
+        api.pr["base"]["sha"] = "f" * 40
+        with self.assertRaisesRegex(broker.BrokerError, "stale"):
+            api.execute(saved)
+        self.assertEqual(api.posts, [])
 
     def test_new_pr_during_validation_and_duplicate_rows_fail_closed(self):
-        for change in ("new", "duplicate", "mismatch"):
+        for change in ("new", "duplicate"):
             api = StageAPI()
             api.add_other()
             saved = api.prepare()
@@ -663,10 +751,8 @@ class TestStageCommands(unittest.TestCase):
                         head=api.others[0]["head"] | {"ref": BRANCH},
                     )
                 )
-            elif change == "duplicate":
-                api.others.append(api.others[0])
             else:
-                api.others[0]["base"]["sha"] = "9" * 40
+                api.others.append(api.others[0])
             with self.subTest(change=change), self.assertRaises(broker.BrokerError):
                 api.execute(saved)
             self.assertEqual(api.posts, [])

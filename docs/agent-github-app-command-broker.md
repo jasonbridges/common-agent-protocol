@@ -196,12 +196,14 @@ head and branch tip. GitHub supplies the node ID. The caller cannot provide a br
 A matching stage needs no PR mutation. The broker still records that it consumed the request.
 
 Promotion requires a full, distinct SHA for every bot commit, including the expected head. Only
-added, modified, removed and correctly paired renamed file rows qualify. Missing or ambiguous
+added, modified, removed and correctly paired renamed file rows qualify. GitHub lists a type change,
+such as a symlink that becomes a file, as a removed and an added row. It counts as one path. Missing or ambiguous
 metadata stops promotion. Check every changed path, both sides of a rename, the issue claim and
 scope, open PR collisions and milestone parity. Returning to draft still verifies the target and head, even if a
 technical check has failed. Updating code or recovering an existing PR never changes its stage.
 
-A newly ready PR triggers a request for the configured owner's review. Check the request separately
+A newly ready PR triggers a request for the configured owner's review, before the final receipt is
+written. Check the request separately
 if GitHub could not confirm it. An already-ready command does not reissue requests. Moving back to
 draft leaves existing requests alone.
 
@@ -216,10 +218,13 @@ confirmation after checking GitHub. A repeat can report confirmed state. It cann
 same transition again. A lost response, incomplete receipt or rerun requires inspection. Check
 the PR and issue first, then use a fresh owner comment if another change is needed.
 
-Promotion binds the PR base and the current `main` tip separately. For implementation work it
-checks up to 200 open PRs, with a complete file count for each (at most 3,000 rows per PR).
-It compares the preflight and execution snapshots, then rechecks open PR heads, bases, ownership
-and reciprocal exceptions before the mutation. A change stops promotion.
+Promotion binds the target PR, its base, its files, its issue text and both milestones. A change to
+one of them between preflight and execution stops promotion. For implementation work it also
+checks the PR against up to 200 open PRs, with a complete file count for each (at most 3,000 rows
+per PR). Other PRs and `main` may move during that time. After the reservation the broker compares
+the open PRs and their issues with its scan. If something moved, it scans again and refuses only
+when that scan finds a collision or a missing exception. If a check fails before the stage change is
+sent, a second receipt says that the PR keeps its stage.
 
 GitHub's stage mutations take a PR ID without a head precondition. The broker rechecks the head just
 before the mutation, verifies GitHub's result and reads the PR and branch back before reporting success.
@@ -332,7 +337,7 @@ For every broker-created PR, verify all of the following before merge (all but t
 - `work/issue-N` is the authoritative canonical claim and was created only once;
 - claim comment actor is `jasonbridges-agent[bot]`;
 - commit author/committer identity is the bot;
-- PR author is the bot and `jasonbridges` is requested as reviewer;
+- PR author is the bot and `jasonbridges` is requested as reviewer once the PR is promoted;
 - only issue-owned paths are changed, subject only to documented reciprocal coordination exceptions;
 - applicable exact-head CI runs normally and required coordination/security gates pass; and
 - no App private-key or installation-token value appears in logs or artifacts.
