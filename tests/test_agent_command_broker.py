@@ -14,7 +14,8 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "agent-command-broker.py"
 SPEC = importlib.util.spec_from_file_location("agent_command_broker_target", SCRIPT)
-assert SPEC and SPEC.loader
+assert SPEC is not None
+assert SPEC.loader is not None
 broker = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = broker
 SPEC.loader.exec_module(broker)
@@ -341,7 +342,10 @@ class FakeGH:
         if path == "/issues/99":
             # PR #99 is a pull request; milestones are set on its issue record.
             self.pr_milestone = data["milestone"]
-            return {"number": 99, "milestone": {"number": data["milestone"], "title": MILESTONE["title"]}}
+            return {
+                "number": 99,
+                "milestone": {"number": data["milestone"], "title": MILESTONE["title"]},
+            }
         if path.startswith("/issues/"):
             target = int(path.rsplit("/", 1)[1])
             row = self.issue(target)
@@ -990,7 +994,11 @@ class Tests(unittest.TestCase):
                 g.issue_row["milestone"] = milestone
                 r = self.req()
                 self.assertRaisesRegex(
-                    broker.BrokerError, "no open milestone", broker.validate_remote, g, r
+                    broker.BrokerError,
+                    "no open milestone",
+                    broker.validate_remote,
+                    g,
+                    r,
                 )
                 self.assertRaisesRegex(
                     broker.BrokerError, "no open milestone", broker.mutate, g, r, {}
@@ -1105,7 +1113,9 @@ class Tests(unittest.TestCase):
         e["comment"]["body"] += broker.ATTRIBUTION_FOOTER
         self.assertRaises(broker.BrokerError, broker.from_event, e)
 
-    def test_inline_content_replaces_staged_blob_without_changing_request_identity(self):
+    def test_inline_content_replaces_staged_blob_without_changing_request_identity(
+        self,
+    ):
         staged = self.req()
         for compress in (False, True):
             with self.subTest(compress=compress):
