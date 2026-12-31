@@ -86,6 +86,9 @@ class StageAPI:
         self.posts = []
         self.comment = {}
         self.response_error = None
+        self.reviewers = [] if draft else [OWNER]
+        self.reviews = []
+        self.review_error = None
 
     def event(self, operation="pr.mark_ready", **fields):
         number = self.source["number"]
@@ -161,7 +164,7 @@ class StageAPI:
         if path == "/pulls/99":
             return deepcopy(self.pr)
         if path == "/pulls/99/requested_reviewers":
-            return {"users": [{"login": OWNER}]}
+            return {"users": [{"login": name} for name in self.reviewers]}
         raise AssertionError(path)
 
     def pages(self, path):
@@ -173,6 +176,8 @@ class StageAPI:
             return [{"filename": path, "status": "modified"} for path in self.files]
         if path == "/pulls/99/commits":
             return deepcopy(self.commits)
+        if path == "/pulls/99/reviews":
+            return deepcopy(self.reviews)
         raise AssertionError(path)
 
     def branch_sha(self, branch):
@@ -195,13 +200,19 @@ class StageAPI:
             self.source["comments"] += 1
             if self.response_error == "lost-reservation" or (
                 self.response_error == "lost-receipt"
-                and "STAGE SUCCESS" in payload["body"]
+                and "BOT BROKER STAGE" in payload["body"]
             ):
                 raise broker.BrokerError("receipt response lost")
             return deepcopy(row)
         if path == "/pulls/99/requested_reviewers" and payload == {
             "reviewers": [OWNER]
         }:
+            if self.review_error == "refused":
+                raise broker.BrokerError("HTTP 422")
+            if self.review_error != "absent":
+                self.reviewers.append(OWNER)
+            if self.review_error == "lost":
+                raise broker.BrokerError("stored then disconnected")
             return {}
         if path != "https://api.github.com/graphql":
             raise AssertionError(path)
@@ -447,26 +458,102 @@ class TestStageCommands(unittest.TestCase):
         ):
             broker.from_event(api.event())
 
-    def test_promotion_requests_only_the_configured_owner_and_reports_unconfirmed_request(
-        self,
-    ):
+    def test_ready_pr_without_a_verified_owner_review_is_only_partial(self):
+        request = ("/pulls/99/requested_reviewers", {"reviewers": [OWNER]})
+        for initial, error in product((True, False), ("absent", "refused")):
+            with self.subTest(draft=initial, error=error):
+                api = StageAPI(draft=initial)
+                api.reviewers.clear()
+                api.review_error = error
+                saved = api.prepare()
+                with self.assertRaisesRegex(broker.BrokerError, "Verify the owner"):
+                    api.execute(saved)
+                self.assertIs(api.pr["draft"], False)
+                self.assertEqual(api.posts.count(request), 1)
+                receipt = api.posts[-1][1]["body"]
+                self.assertIn("STAGE PARTIAL", receipt)
+                self.assertNotIn("SUCCESS", receipt)
+
+                # The same command reports the same state and writes nothing.
+                api.posts.clear()
+                with self.assertRaisesRegex(broker.BrokerError, "Verify the owner"):
+                    api.execute(saved)
+                self.assertEqual(api.posts, [])
+
+                # Someone adds the reviewer by hand.
+                api.reviewers.append(OWNER)
+                self.assertIn("already ready", api.execute(saved))
+                self.assertEqual(api.posts, [])
+
+    def test_fresh_command_asks_for_a_missing_review_without_a_stage_change(self):
         api = StageAPI()
-        saved = api.prepare()
-        get = api.get
-
-        def missing_request(path):
-            return {"users": []} if path.endswith("/requested_reviewers") else get(path)
-
-        with (
-            patch.object(api, "get", missing_request),
-            self.assertRaisesRegex(broker.BrokerError, "is ready.*Verify the owner"),
+        api.review_error = "absent"
+        with self.assertRaises(broker.BrokerError):
+            api.execute(api.prepare())
+        api.review_error = None
+        for expected in (
+            ["/pulls/99/requested_reviewers", "/issues/362/comments"],
+            ["/issues/362/comments"],
         ):
+            api.posts.clear()
+            self.assertIn("already ready", api.execute(api.prepare()))
+            self.assertEqual([path for path, _ in api.posts], expected)
+            self.assertIn("SUCCESS", api.posts[-1][1]["body"])
+
+    def test_failed_reviewer_read_is_partial_on_every_path(self):
+        for initial in (True, False):
+            api = StageAPI(draft=initial)
+            get = api.get
+
+            def failing(path, get=get):
+                if path.endswith("/requested_reviewers"):
+                    raise broker.BrokerError("GitHub GET HTTP 502")
+                return get(path)
+
+            saved = api.prepare()
+            with self.subTest(draft=initial), patch.object(api, "get", failing):
+                with self.assertRaisesRegex(broker.BrokerError, "Verify the owner"):
+                    api.execute(saved)
+                self.assertIn("STAGE PARTIAL", api.posts[-1][1]["body"])
+                api.posts.clear()
+                with self.assertRaisesRegex(broker.BrokerError, "Verify the owner"):
+                    api.execute(saved)
+                self.assertEqual(api.posts, [])
+
+    def test_lost_review_reply_counts_when_the_request_is_there(self):
+        api = StageAPI()
+        api.review_error = "lost"
+        self.assertIn("marked ready", api.execute(api.prepare()))
+        self.assertIn("SUCCESS", api.posts[-1][1]["body"])
+
+    def test_owner_review_counts_for_the_same_head_only(self):
+        for head, state, verified in (
+            (HEAD, "CHANGES_REQUESTED", True),
+            (HEAD, "PENDING", False),
+            ("a" * 40, "APPROVED", False),
+        ):
+            api = StageAPI()
+            saved = api.prepare()
             api.execute(saved)
-        self.assertIs(api.pr["draft"], False)
-        self.assertEqual(
-            api.posts[-2], ("/pulls/99/requested_reviewers", {"reviewers": [OWNER]})
-        )
-        self.assertIn("STAGE SUCCESS", api.posts[-1][1]["body"])
+            api.reviewers.clear()
+            api.reviews = [
+                {"user": {"login": OWNER}, "commit_id": head, "state": state}
+            ]
+            api.posts.clear()
+            with self.subTest(head=head, state=state):
+                if verified:
+                    self.assertIn("already", api.execute(saved))
+                else:
+                    with self.assertRaisesRegex(broker.BrokerError, "Verify the owner"):
+                        api.execute(saved)
+                self.assertEqual(api.posts, [])
+
+    def test_unverified_review_and_lost_receipt_are_both_reported(self):
+        api = StageAPI()
+        api.review_error = "absent"
+        api.response_error = "lost-receipt"
+        with self.assertRaisesRegex(broker.BrokerError, "receipt.*not verified"):
+            api.execute(api.prepare())
 
     def test_old_intent_cannot_reverse_a_newer_command_at_the_same_head(self):
         for initial in (True, False):

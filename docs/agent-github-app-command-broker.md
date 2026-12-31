@@ -202,10 +202,18 @@ metadata stops promotion. Check every changed path, both sides of a rename, the 
 scope, open PR collisions and milestone parity. Returning to draft still verifies the target and head, even if a
 technical check has failed. Updating code or recovering an existing PR never changes its stage.
 
-A newly ready PR triggers a request for the configured owner's review, before the final receipt is
-written. Check the request separately
-if GitHub could not confirm it. An already-ready command does not reissue requests. Moving back to
-draft leaves existing requests alone.
+**Stage and owner review are two results.** A newly ready PR triggers one request for the configured
+owner's review, before the final receipt is written. The broker then reads the PR's review requests.
+A review that the owner already submitted on the same head also counts.
+
+| Observation after promotion | Receipt | Command |
+| --- | --- | --- |
+| Ready, owner review verified | `BOT BROKER STAGE SUCCESS` | Succeeds |
+| Ready, owner review not verified | `BOT BROKER STAGE PARTIAL` | Fails and names the missing request |
+
+Repeating the consumed command writes nothing. It reads both results again and reports what it
+finds. A fresh `pr.mark_ready` on a PR that is already ready asks for a missing review once and does
+not change the stage. Moving back to draft leaves existing requests alone.
 
 **Use a new owner comment for each decision.** The workflow serializes stage changes per issue.
 The broker reads up to three pages of 100 comments, starting with the last page. It needs the

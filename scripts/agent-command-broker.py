@@ -2264,13 +2264,94 @@ def _recheck_reserved_stage(
     return live
 
 
+def _owner_review_verified(gh: GH, number: int, head: str) -> bool:
+    """Is the owner asked to review, or has the owner already reviewed this head?
+
+    GitHub removes a request once the reviewer submits a review.
+    """
+    owner = get_owner()
+    row = gh.get(f"/pulls/{number}/requested_reviewers")
+    users = row.get("users") if isinstance(row, dict) else None
+    if not isinstance(users, list):
+        raise BrokerError("Malformed review requests")
+    if any(isinstance(user, dict) and user.get("login") == owner for user in users):
+        return True
+    return any(
+        isinstance(review, dict)
+        and (review.get("user") or {}).get("login") == owner
+        and review.get("commit_id") == head
+        and review.get("state") in {"APPROVED", "CHANGES_REQUESTED", "COMMENTED"}
+        for review in gh.pages(f"/pulls/{number}/reviews")
+    )
+
+
+def _request_owner_review(gh: GH, number: int, head: str) -> BrokerError | None:
+    """Ask once and trust only the readback, also after a lost reply."""
+    cause: Exception | None = None
+    try:
+        gh.post(f"/pulls/{number}/requested_reviewers", {"reviewers": [get_owner()]})
+    except (BrokerError, OSError, ValueError) as exc:
+        cause = exc
+    error = _check_owner_review(gh, number, head)
+    if error is not None and cause is not None:
+        error.__cause__ = cause
+    return error
+
+
+def _check_owner_review(gh: GH, number: int, head: str) -> BrokerError | None:
+    """Read only. A read that fails leaves the review unverified."""
+    cause = None
+    try:
+        if _owner_review_verified(gh, number, head):
+            return None
+    except (BrokerError, OSError, ValueError) as exc:
+        cause = exc
+    error = BrokerError(
+        f"PR #{number} is ready at {head}. Verify the owner review request."
+    )
+    error.__cause__ = cause
+    return error
+
+
+def _record_ready_or_draft(
+    gh: GH, cmd: V2Command, plan: str, result: str, review_error: BrokerError | None
+) -> None:
+    """Record the stage. Report success only if the owner handoff is verified too."""
+    if review_error is None:
+        state, text = "confirmed", f"BOT BROKER STAGE SUCCESS\n\n{result}"
+    else:
+        state = "review-unconfirmed"
+        text = (
+            f"BOT BROKER STAGE PARTIAL\n\n{result}. The owner review request is not verified. "
+            "Check the reviewers, or post a fresh `pr.mark_ready` to ask again."
+        )
+    try:
+        _record_stage(gh, cmd, plan, state, text)
+    except (BrokerError, OSError, ValueError) as exc:
+        note = (
+            "" if review_error is None else " The owner review request is not verified."
+        )
+        raise BrokerError(
+            f"{result}. Could not confirm the issue receipt. Do not replay.{note}"
+        ) from exc
+    if review_error is not None:
+        raise review_error
+
+
 def mutate_pr_stage(gh: GH, cmd: V2Command, expected_plan: Any) -> str:
     source, pr, graph, receipts = validate_pr_stage(gh, cmd)
     draft = cmd.operation == "pr.mark_draft"
     stage = "draft" if draft else "ready for review"
     number, head = pr["number"], cmd.payload["expected_head_sha"]
     if receipts:
-        if receipts[0][1].get("state") == "confirmed" and pr["draft"] is draft:
+        if (
+            receipts[0][1].get("state") in ("confirmed", "review-unconfirmed")
+            and pr["draft"] is draft
+        ):
+            # A consumed command only reads. The receipt can be older than the request.
+            error = None if draft else _check_owner_review(gh, number, head)
+            if error is not None:
+                raise error
             return f"PR #{number} already {stage} at {head}"
         raise BrokerError(
             "Stage command already consumed. Check the PR and use a fresh owner comment."
@@ -2291,7 +2372,10 @@ def mutate_pr_stage(gh: GH, cmd: V2Command, expected_plan: Any) -> str:
         raise BrokerError("Stage request changed during validation")
     if pr["draft"] is draft:
         result = f"PR #{number} already {stage} at {head}"
-        _record_stage(gh, cmd, plan, "confirmed", result)
+        error = None if draft else _check_owner_review(gh, number, head)
+        if error is not None:
+            error = _request_owner_review(gh, number, head)
+        _record_ready_or_draft(gh, cmd, plan, result, error)
         return result
 
     reservation = _record_stage(
@@ -2327,25 +2411,9 @@ def mutate_pr_stage(gh: GH, cmd: V2Command, expected_plan: Any) -> str:
         ) from exc
 
     result = f"PR #{number} marked {stage} at {head}"
-    review_error = None
-    if not draft:
-        # Ask for the review first. A lost receipt must not leave a ready PR without a reviewer.
-        try:
-            _ensure_reviewer_if_ready(gh, observed)
-        except (BrokerError, OSError, ValueError) as exc:
-            review_error = exc
-    try:
-        _record_stage(
-            gh, cmd, plan, "confirmed", f"BOT BROKER STAGE SUCCESS\n\n{result}"
-        )
-    except (BrokerError, OSError, ValueError) as exc:
-        raise BrokerError(
-            f"{result}. Could not confirm the issue receipt. Do not replay."
-        ) from exc
-    if review_error is not None:
-        raise BrokerError(
-            f"PR #{number} is ready at {head}. Verify the owner review request."
-        ) from review_error
+    # Ask for the review first. A lost receipt must not leave a ready PR without a reviewer.
+    error = None if draft else _request_owner_review(gh, number, head)
+    _record_ready_or_draft(gh, cmd, plan, result, error)
     return result
 
 
