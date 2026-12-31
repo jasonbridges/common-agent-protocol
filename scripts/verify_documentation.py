@@ -69,11 +69,13 @@ SVG_ELEMENTS = {
     "rect": {"x", "y", "width", "height", "rx", "ry"},
     "line": {"x1", "y1", "x2", "y2"},
 }
-FENCE = re.compile(r"^\s*(" + chr(96) + r"{3,}|~{3,})(.*)$")
+FENCE = re.compile(r"^(?:\s*>)*\s*(" + chr(96) + r"{3,}|~{3,})(.*)$")
+LIST_MARKERS = re.compile(r"^(?:\s*>)*(?:\s*(?:[-*+]|\d{1,9}[.)])\s+)+")
 # An escaped character, or a backtick run with its matching closing run if there is one.
 CODE_SPAN = re.compile(
     rf"\\.|({chr(96)}+)(?!{chr(96)})(?:.+?(?<!{chr(96)})\1(?!{chr(96)}))?", re.DOTALL
 )
+HEADING_MARKUP = re.compile(CODE_SPAN.pattern + r"|<[^>]+>", re.DOTALL)
 BLOCK_START = re.compile(r"\s*(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|>|\|)")
 LINK_TARGET = re.compile(r"\(\s*(?:<([^>\n]+)>|([^\s)\n]+))")
 REFERENCE_DEF = re.compile(r"(?m)^\s{0,3}\[([^\]\n]+)\]:\s*(?:<([^>\n]+)>|([^\s\n]+))")
@@ -297,8 +299,14 @@ def check_svg(path: Path) -> None:
 
 def fence_open(line: str) -> re.Match | None:
     """Match an opening fence; a one-line backtick span is not a fence."""
-    m = FENCE.match(line)
+    # A fence can start on the line of its list marker.
+    m = FENCE.match(LIST_MARKERS.sub("", line))
     return None if m and m[1][0] == chr(96) and chr(96) in m[2] else m
+
+
+def text_lines(text: str) -> list[str]:
+    """Split at line ends only. Form feeds and U+2028 are ordinary characters."""
+    return text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
 
 
 def without_code_spans(text: str) -> str:
@@ -346,15 +354,33 @@ def without_code_spans(text: str) -> str:
     return "\n".join(result)
 
 
+def opens_comment(lines: list[str], number: int, position: int) -> bool:
+    line = lines[number]
+    if "-->" in line[position + 4 :]:
+        return True
+    indent = len(line) - len(line.lstrip())
+    if position == indent:
+        # An indented one can belong to a list item, so it needs an end somewhere.
+        return indent < 4 or any("-->" in later for later in lines[number + 1 :])
+    for later in lines[number + 1 :]:
+        if not later.strip():
+            return False
+        if "-->" in later:
+            return True
+    return False
+
+
 def without_comments(text: str) -> str:
     """Blank HTML comments outside code and keep every line boundary.
 
-    An unclosed comment hides the rest of the document, as it does on GitHub.
+    An unclosed comment at the start of a line hides the rest of the document, as
+    it does on GitHub. Elsewhere it is text unless it closes in its paragraph.
     """
     marker = None
     commented = False
     result = []
-    for line in text.splitlines():
+    lines = text_lines(text)
+    for number, line in enumerate(lines):
         if marker:
             m = FENCE.match(line)
             if (
@@ -380,7 +406,13 @@ def without_comments(text: str) -> str:
                     break
                 commented = False
                 position = end + 3
+            elif line.startswith(("<!-->", "<!--->"), position):
+                position = line.index(">", position) + 1
             elif line.startswith("<!--", position):
+                if not opens_comment(lines, number, position):
+                    kept.append("<!--")
+                    position += 4
+                    continue
                 commented = True
                 position += 4
             elif line[position] == "\\":
@@ -432,7 +464,7 @@ def visible_markdown(text: str, *, strip_inline_code: bool = True) -> str:
     text = without_comments(text)
     if strip_inline_code:
         text = without_code_spans(text)
-    for line in text.splitlines():
+    for line in text_lines(text):
         m = FENCE.match(line) if marker else fence_open(line)
         if marker:
             if (
@@ -451,6 +483,11 @@ def visible_markdown(text: str, *, strip_inline_code: bool = True) -> str:
     return "\n".join(result)
 
 
+def heading_code(match: re.Match) -> str:
+    """Drop tags outside code. GitHub keeps a tag inside code as heading text."""
+    return "" if match[0][0] == "<" else match[0].strip(chr(96))
+
+
 def markdown_anchors(raw: str) -> set[str]:
     # Unlike link scanning, keep heading text inside inline code; remove only
     # the delimiter characters before generating a GitHub-style slug.
@@ -458,9 +495,10 @@ def markdown_anchors(raw: str) -> set[str]:
     result = set()
     seen = {}
     raw = without_comments(raw)
-    lines = raw.splitlines()
+    # Both views need the same number of lines, also when the last one becomes empty.
+    lines = raw.split("\n")
     # A tag inside inline code is text. Headings keep their code text for the slug.
-    outside_code = without_code_spans(raw).splitlines()
+    outside_code = without_code_spans(raw).split("\n")
     for index, line in enumerate(lines):
         m = FENCE.match(line) if marker else fence_open(line)
         if marker:
@@ -489,7 +527,7 @@ def markdown_anchors(raw: str) -> set[str]:
         if not name:
             continue
         name = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", name)
-        name = re.sub(r"<[^>]+>", "", name).lower().replace(chr(96), "")
+        name = HEADING_MARKUP.sub(heading_code, name).lower()
         slug = re.sub(r"[^\w\s-]", "", name).strip().replace(" ", "-")
         if slug:
             occurrence = seen.get(slug, 0)
@@ -519,7 +557,10 @@ def markdown_targets(text: str) -> tuple[list[str], list[str]]:
 
 def reference_target(root: Path, owner: str, target: str) -> str | None:
     """Resolve a relative local target; external links are never contacted."""
-    value = urlsplit(target)
+    try:
+        value = urlsplit(target)
+    except ValueError as exc:
+        raise ValidationError(f"{owner}: invalid link {target!r}: {exc}") from exc
     if value.scheme:
         require(
             value.scheme in {"https", "http", "mailto", "tel"},

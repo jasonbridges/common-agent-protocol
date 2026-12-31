@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from itertools import product
 from pathlib import Path
 
 CAP = Path(__file__).resolve().parents[1]
@@ -256,6 +257,75 @@ class DocumentationTests(unittest.TestCase):
                     ["d.md"] if anchors else [], verify.markdown_targets(link)[1]
                 )
 
+    def test_masking_keeps_the_number_of_lines(self):
+        tail = (
+            "`x`",
+            "``a ` b``",
+            "`wrapped\nspan`",
+            "<!-- gone -->",
+            "<!-- open",
+            "`x`\n\n",
+            "```\ncode\n```",
+            "",
+        )
+        for prefix, end, newline in product(("", "# Title\n\n"), tail, ("", "\n")):
+            text = prefix + end + newline
+            with self.subTest(text=text):
+                self.assertEqual(
+                    text.count("\n"), verify.without_code_spans(text).count("\n")
+                )
+                self.assertEqual(
+                    {"title"} if prefix else set(), verify.markdown_anchors(text)
+                )
+        path = self.root / "docs/architecture.md"
+        path.write_text(path.read_text().rstrip("\n") + "\n\n`last`")
+        self.run_check()
+
+    def test_blocks_end_where_github_ends_them(self):
+        fence = "```"
+        for hidden, text in (
+            (True, f"- {fence}sh\n  [in](in.md)\n  {fence}\n"),
+            (True, f"1. > {fence}\n   > [in](in.md)\n   > {fence}\n"),
+            (True, f"> {fence}\n> [in](in.md)\n> {fence}\n"),
+            (True, "<!-- [in](in.md)\n\nstill hidden\n-->\n"),
+            (True, "a <!-- [in](in.md)\nb --> c\n"),
+            (False, "a <!-- open [in](in.md)\n"),
+            (False, "    <!-- open\n\n[in](in.md)\n"),
+            (False, "a <!--> [in](in.md)\n"),
+            (False, "a <!---> [in](in.md)\n"),
+        ):
+            with self.subTest(text=text):
+                full = text + "\n# After\n\n[x](missing.md)\n"
+                self.assertEqual({"after"}, verify.markdown_anchors(full))
+                self.assertEqual(
+                    ["missing.md"] if hidden else ["in.md", "missing.md"],
+                    verify.markdown_targets(full)[1],
+                )
+        self.assertEqual([], verify.markdown_targets("<!-- open\n\n[x](a.md)")[1])
+
+    def test_heading_slugs_and_line_ends_match_github(self):
+        for heading, slug in (
+            ("`<Provider store>`", "provider-store"),
+            ("`<b>` tag", "b-tag"),
+            ("`Map<K, V>` type", "mapk-v-type"),
+            ("A <b>bold</b> word", "a-bold-word"),
+        ):
+            with self.subTest(heading=heading):
+                self.assertEqual({slug}, verify.markdown_anchors(f"# {heading}\n"))
+        for char in "\f\v\x85\u2028\u2029":
+            with self.subTest(char=ascii(char)):
+                self.assertEqual(set(), verify.markdown_anchors(f"a{char}# Fake\n"))
+        for end in ("\n", "\r\n", "\r"):
+            self.assertEqual(
+                {"real"}, verify.markdown_anchors(f"a{end}{end}# Real{end}")
+            )
+
+    def test_malformed_url_names_the_document(self):
+        path = self.root / "docs/architecture.md"
+        path.write_text(path.read_text() + "\n[a](http://[x)\n")
+        with self.assertRaisesRegex(verify.ValidationError, "docs/architecture.md"):
+            self.run_check()
+
     def test_comment_syntax_inside_code_stays_visible(self):
         text = "`<!--` [one](a.md)\n```\n<!--\n```\n[two](b.md)\n<!-- x\ny --> [three](c.md)"
         self.assertEqual(["a.md", "b.md", "c.md"], verify.markdown_targets(text)[1])
@@ -493,6 +563,24 @@ class QualificationAdapterTests(unittest.TestCase):
                 self.assertNotEqual(0, result.returncode)
                 self.assertFalse((self.root / "output.svg").exists())
 
+    def test_stl_triangles_have_a_fixed_order(self):
+        spec = importlib.util.spec_from_file_location(
+            "qualification_render", self.package / "render.py"
+        )
+        render = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(render)
+        text = (self.package / "exports/plate.stl").read_text()
+        self.assertEqual(text, render.order_facets(text))
+        lines = text.splitlines(keepends=True)
+        facets = ["".join(lines[i : i + 7]) for i in range(1, len(lines) - 1, 7)]
+        self.assertEqual(532, len(facets))
+        shuffled = lines[0] + "".join(reversed(facets)) + lines[-1]
+        self.assertNotEqual(text, shuffled)
+        self.assertEqual(text, render.order_facets(shuffled))
+        for bad in (text.replace("endfacet", "endfacetx", 1), "solid x\n", ""):
+            with self.assertRaisesRegex(ValueError, "STL layout"):
+                render.order_facets(bad)
+
     @unittest.skipUnless(
         shutil.which("mmdc"), "requires the locked real Mermaid runtime"
     )
@@ -579,24 +667,6 @@ class QualificationAdapterTests(unittest.TestCase):
         shutil.which("mmdc") and shutil.which("openscad"),
         "requires the locked qualification runtime",
     )
-    def test_stl_triangles_have_a_fixed_order(self):
-        spec = importlib.util.spec_from_file_location(
-            "qualification_render", self.package / "render.py"
-        )
-        render = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(render)
-        text = (self.package / "exports/plate.stl").read_text()
-        self.assertEqual(text, render.order_facets(text))
-        lines = text.splitlines(keepends=True)
-        facets = ["".join(lines[i : i + 7]) for i in range(1, len(lines) - 1, 7)]
-        self.assertEqual(532, len(facets))
-        shuffled = lines[0] + "".join(reversed(facets)) + lines[-1]
-        self.assertNotEqual(text, shuffled)
-        self.assertEqual(text, render.order_facets(shuffled))
-        for bad in (text.replace("endfacet", "endfacetx", 1), "solid x\n", ""):
-            with self.assertRaisesRegex(ValueError, "STL layout"):
-                render.order_facets(bad)
-
     def test_runtime_mismatch_stops_before_writing_outputs(self):
         package = self.root / "source/docs/design-system/qualification"
         package.mkdir(parents=True)

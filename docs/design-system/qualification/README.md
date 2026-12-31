@@ -2,7 +2,7 @@
 
 - **Status:** Review candidate
 - **Qualification:** Actual isolated rendering, exact replay and author visual QA; independent maintainer acceptance pending
-- **As of:** 2026-12-14 UTC
+- **As of:** 2026-12-31 UTC
 - **Scope:** Synthetic Graphviz report, Mermaid sequence and OpenSCAD plate; bounded adapters and a real consumer manifest check
 - **Tracking:** [CAP #10](https://github.com/jasonbridges/common-agent-protocol/issues/10), [PR #11](https://github.com/jasonbridges/common-agent-protocol/pull/11)
 
@@ -23,26 +23,40 @@ The complete [HTML report](exports/portfolio.html), [Letter PDF](exports/portfol
 
 The qualified image is local and is not advertised as a published registry artifact. To prepare another machine, build the committed Containerfile with the recorded platform, record the resulting immutable image ID, and compare `render.py --probe-runtime` with the committed fingerprint. Installing tools is a separate networked preparation step. The build installs from a fixed `snapshot.debian.org` state of 2026-12-14, because the live archive drops superseded versions. A missing snapshot or a changed base image can still prevent the build or fail the fingerprint; do not substitute versions or update a pin just to make a check pass. Requalification is required for a changed runtime.
 
-The [manifest](manifest.json) hashes all editable inputs and renderer/configuration dependencies. Generated DOT and self-contained HTML are retained as inspectable renderer intermediates. The [render receipt](render-receipt.json) records all ten output hashes, including the three intermediate formats not registered as published figures by the v1 schema. The seven supported exports are four SVGs, one STL and two PDFs. Both independent runs reproduce all ten artifacts, not only the manifest's supported export types.
+The [manifest](manifest.json) hashes all editable inputs and renderer/configuration dependencies. Generated DOT and self-contained HTML are retained as inspectable renderer intermediates. The [render receipt](render-receipt.json) records all ten output hashes, including the three intermediate formats not registered as published figures by the v1 schema. The seven supported exports are four SVGs, one STL and two PDFs. The ten replays of 2026-12-31 reproduce all ten artifacts, not only the manifest's supported export types.
 
 ## Replay
 
-Read the renderer code before executing it. From the CAP root, create a new empty output directory outside the checkout and use the recorded immutable image. The shared checker never executes these instructions or any command contained in a manifest.
+Read the renderer code before executing it. From the CAP root, create a new empty output directory outside the checkout and build the image. An image ID is local to one machine, so the runtime fingerprint decides: stop if it differs from the lock. The last command compares the hashes of all ten outputs. The parentheses keep your shell open if a step fails. `label=disable` lets the container read the checkout on an SELinux host without relabeling it. The shared checker never executes these instructions or any command contained in a manifest.
 
 ```bash
+(
+set -euo pipefail
 cap_replay=$(mktemp -d)
-cap_image=sha256:f46068e7518fa2f43a9bb2a27964a7a5e79f74c325bbaef443de049c33644353
-podman run --rm --network=none --read-only --cap-drop=all \
-  --security-opt=no-new-privileges --userns=keep-id \
-  --tmpfs /tmp:rw,size=512m \
-  -e XDG_CACHE_HOME=/tmp/cache -e XDG_CONFIG_HOME=/tmp/config \
-  -e PYTHONHASHSEED=0 -e SOURCE_DATE_EPOCH=1794420000 \
-  -v "$PWD:/work:ro" -v "$cap_replay:/output:rw" -w /work \
-  "$cap_image" python3 docs/design-system/qualification/render.py \
+cap_image=$(podman build --quiet docs/design-system/qualification)
+cap_run=(podman run --rm --network=none --read-only --cap-drop=all
+  --security-opt=no-new-privileges --security-opt=label=disable --userns=keep-id
+  --tmpfs /tmp:rw,size=512m
+  -e XDG_CACHE_HOME=/tmp/cache -e XDG_CONFIG_HOME=/tmp/config
+  -e PYTHONHASHSEED=0 -e SOURCE_DATE_EPOCH=1794420000
+  -v "$PWD:/work:ro" -v "$cap_replay:/output:rw" -w /work "$cap_image")
+
+# Stop here if the runtime is not the qualified one.
+"${cap_run[@]}" python3 docs/design-system/qualification/render.py \
+  --probe-runtime > "$cap_replay.runtime"
+python3 -c 'import json, sys
+lock = json.load(open("docs/design-system/qualification/runtime-lock.json"))["runtime"]
+sys.exit(json.load(open(sys.argv[1])) != lock and "runtime differs from the lock")' \
+  "$cap_replay.runtime"
+
+"${cap_run[@]}" python3 docs/design-system/qualification/render.py \
   --output-root /output
 python3 scripts/verify_documentation.py --root "$PWD" \
   --manifest docs/design-system/qualification/manifest.json \
   --replay-dir "$cap_replay" --require-manual-qa
+cmp "$cap_replay/render-receipt.json" docs/design-system/qualification/render-receipt.json
+echo "Qualified. Replay output: $cap_replay"
+)
 ```
 
 Run the entire CAP test suite inside the same image with the same isolation/environment and a writable temporary directory: `python3 -m unittest discover -s tests -v`. Graphviz, Mermaid, OpenSCAD, WeasyPrint and PyMuPDF checks must execute there; skips on a host without those tools do not replace this qualification. `inspect.cjs EXPORT_DIRECTORY QA_DIRECTORY` produces separate full-width/800px screenshots and text-bound observations. Render every PDF page to an image and inspect it separately, as recorded in [QA](QA.md).
