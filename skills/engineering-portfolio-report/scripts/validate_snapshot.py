@@ -47,6 +47,28 @@ def _aware(value: object, path: str, errors: list[str]) -> datetime | None:
     return parsed
 
 
+class SuppliedFloat(float):
+    """A JSON decimal that keeps its supplied digits, so 33.30 stays 33.30."""
+
+    def __new__(cls, text: str) -> SuppliedFloat:
+        number = super().__new__(cls, text)
+        number.text = text
+        return number
+
+    def __getnewargs__(self) -> tuple[str]:
+        return (self.text,)
+
+    def __str__(self) -> str:
+        # 3.330e1 supplies the same digits as 33.30. Leave extreme exponents alone.
+        if "e" in self.text.lower() and 1e-9 <= abs(self) < 1e15:
+            return format(Decimal(self.text), "f")
+        return repr(self) if "e" in self.text.lower() else self.text
+
+
+def read_snapshot(path: Path) -> object:
+    return json.loads(path.read_text(encoding="utf-8"), parse_float=SuppliedFloat)
+
+
 def chart_label_lines(label: str) -> list[str] | None:
     """Wrap a label for the chart's name column, or return None if it cannot fit."""
     lines = textwrap.wrap(
@@ -279,7 +301,7 @@ def validate_snapshot(data: object) -> list[str]:
                 else:
                     # Value is a percentage on [0, 100], rounded to its supplied precision.
                     # Decimal avoids binary-float drift when checking 1/3 or half-way cases.
-                    precision = Decimal(str(value)).as_tuple().exponent
+                    precision = min(Decimal(str(value)).as_tuple().exponent, 0)
                     if precision < -6:
                         errors.append(
                             f"{mp}.value: percentage precision exceeds six decimal places"
@@ -336,7 +358,7 @@ def counts(snapshot: dict) -> dict[str, dict[str, int]]:
 
 
 def load_snapshot(path: Path) -> dict:
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = read_snapshot(path)
     validate_snapshot(data)
     return data
 
@@ -346,7 +368,7 @@ def main() -> int:
     parser.add_argument("snapshot", type=Path)
     args = parser.parse_args()
     try:
-        data = json.loads(args.snapshot.read_text(encoding="utf-8"))
+        data = read_snapshot(args.snapshot)
         warnings = validate_snapshot(data)
     except (OSError, json.JSONDecodeError, SnapshotError) as e:
         print(f"FAILED: {e}", file=sys.stderr)

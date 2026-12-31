@@ -6,6 +6,7 @@ import copy
 import json
 import sys
 import unittest
+from decimal import Decimal
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,6 +24,7 @@ from validate_snapshot import (  # noqa: E402
     SnapshotError,
     chart_label_lines,
     counts,
+    load_snapshot,
     validate_snapshot,
 )
 
@@ -394,6 +396,62 @@ class SkillContractTests(unittest.TestCase):
         )
         self.assertNotIn("xml:space", svg)
         self.assertIn('<text x="1">A</text>', svg)
+
+    def test_supplied_percentage_precision_survives_both_read_paths(self) -> None:
+        import subprocess
+        import tempfile
+
+        script = ROOT / "scripts" / "validate_snapshot.py"
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "snapshot.json"
+            for value, numerator, denominator, accepted in (
+                ("33.3", 1, 3, True),
+                ("33.33", 1, 3, True),
+                ("33.30", 1, 3, False),
+                ("33.34", 1, 3, False),
+                ("33.333333", 1, 3, True),
+                ("33.3333333", 1, 3, False),
+                ("12.50", 1, 8, True),
+                ("12.5", 1, 8, True),
+                ("12.40", 1, 8, False),
+                ("50.0", 1, 2, True),
+                ("50", 1, 2, True),
+                ("3.330e1", 1, 3, False),
+                ("3.33E+1", 1, 3, True),
+                ("1.250e1", 1, 8, True),
+                ("1e1", 1, 10, True),
+                ("1e1", 1, 8, False),
+            ):
+                data = copy.deepcopy(self.data)
+                data["projects"][0]["metrics"] = [
+                    {
+                        "name": "Share",
+                        "value": "@VALUE@",
+                        "unit": "%",
+                        "numerator": numerator,
+                        "denominator": denominator,
+                        "observed_at": data["report"]["as_of"],
+                        "source_url": data["projects"][0]["work_items"][0][
+                            "source_url"
+                        ],
+                        "sample_size": denominator,
+                    }
+                ]
+                path.write_text(json.dumps(data).replace('"@VALUE@"', value))
+                with self.subTest(value=value):
+                    run = subprocess.run(
+                        [sys.executable, "-B", str(script), str(path)],
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertEqual(0 if accepted else 1, run.returncode, run.stderr)
+                    if accepted:
+                        loaded = copy.deepcopy(load_snapshot(path))
+                        shown = format(Decimal(value), "f")
+                        self.assertIn(f"<b>{shown} %</b>", render_html(loaded))
+                    else:
+                        with self.assertRaisesRegex(SnapshotError, "percentage"):
+                            load_snapshot(path)
 
     def test_chart_labels_wrap_inside_the_name_column(self) -> None:
         self.assertEqual(["Project Orion"], chart_label_lines("Project Orion"))

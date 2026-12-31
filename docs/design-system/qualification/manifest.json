@@ -38,7 +38,7 @@
       "sources": [
         {
           "path": "docs/design-system/qualification/Containerfile",
-          "sha256": "940af6f03e4fda72a2701567616f3e81a51d21bbccb7389d4a8479c0b2b9a423"
+          "sha256": "4e50ef12ded60f41b4d46869c83d26944de76361c49f689dae177099ccd2e9ec"
         },
         {
           "path": "docs/design-system/qualification/exports/portfolio/project-orion-dependencies.dot",
@@ -58,11 +58,11 @@
         },
         {
           "path": "docs/design-system/qualification/render.py",
-          "sha256": "b47f0a16a2b374b588b13ba4c728764e1fc6eea50d403e99d5e3238b49af0f36"
+          "sha256": "4d1f770b53d1bd6a8563925230ec6c558621c916ab29c5f81f2d75abef89f8cc"
         },
         {
           "path": "docs/design-system/qualification/runtime-lock.json",
-          "sha256": "8b7ace81605e12af3a5f1aaeaef38a8b3820b4bc0838232d4183486967dc0486"
+          "sha256": "32b4ada6497daa266222878324afb109f7f1ef895c9e171803eded0d833fce28"
         },
         {
           "path": "docs/design-system/tokens.json",
@@ -78,7 +78,7 @@
         },
         {
           "path": "skills/engineering-portfolio-report/scripts/validate_snapshot.py",
-          "sha256": "ec78331e47f8b4fac283e2c8a91551df5ab27ae98a4ec6ed4fdc7b375efe18ac"
+          "sha256": "1596d3bc6a0b6b05632acaab88d9e47ef2f4168601e5ea72e284f55542d7b691"
         }
       ],
       "outputs": [
@@ -123,7 +123,7 @@
       "sources": [
         {
           "path": "docs/design-system/qualification/Containerfile",
-          "sha256": "940af6f03e4fda72a2701567616f3e81a51d21bbccb7389d4a8479c0b2b9a423"
+          "sha256": "4e50ef12ded60f41b4d46869c83d26944de76361c49f689dae177099ccd2e9ec"
         },
         {
           "path": "docs/design-system/qualification/exports/portfolio.html",
@@ -147,11 +147,11 @@
         },
         {
           "path": "docs/design-system/qualification/render.py",
-          "sha256": "b47f0a16a2b374b588b13ba4c728764e1fc6eea50d403e99d5e3238b49af0f36"
+          "sha256": "4d1f770b53d1bd6a8563925230ec6c558621c916ab29c5f81f2d75abef89f8cc"
         },
         {
           "path": "docs/design-system/qualification/runtime-lock.json",
-          "sha256": "8b7ace81605e12af3a5f1aaeaef38a8b3820b4bc0838232d4183486967dc0486"
+          "sha256": "32b4ada6497daa266222878324afb109f7f1ef895c9e171803eded0d833fce28"
         },
         {
           "path": "docs/design-system/tokens.json",
@@ -167,7 +167,7 @@
         },
         {
           "path": "skills/engineering-portfolio-report/scripts/validate_snapshot.py",
-          "sha256": "ec78331e47f8b4fac283e2c8a91551df5ab27ae98a4ec6ed4fdc7b375efe18ac"
+          "sha256": "1596d3bc6a0b6b05632acaab88d9e47ef2f4168601e5ea72e284f55542d7b691"
         }
       ],
       "outputs": [
@@ -217,7 +217,7 @@
       "sources": [
         {
           "path": "docs/design-system/qualification/Containerfile",
-          "sha256": "940af6f03e4fda72a2701567616f3e81a51d21bbccb7389d4a8479c0b2b9a423"
+          "sha256": "4e50ef12ded60f41b4d46869c83d26944de76361c49f689dae177099ccd2e9ec"
         },
         {
           "path": "docs/design-system/qualification/fixtures/review-sequence.mmd",
@@ -245,11 +245,11 @@
         },
         {
           "path": "docs/design-system/qualification/render.py",
-          "sha256": "b47f0a16a2b374b588b13ba4c728764e1fc6eea50d403e99d5e3238b49af0f36"
+          "sha256": "4d1f770b53d1bd6a8563925230ec6c558621c916ab29c5f81f2d75abef89f8cc"
         },
         {
           "path": "docs/design-system/qualification/runtime-lock.json",
-          "sha256": "8b7ace81605e12af3a5f1aaeaef38a8b3820b4bc0838232d4183486967dc0486"
+          "sha256": "32b4ada6497daa266222878324afb109f7f1ef895c9e171803eded0d833fce28"
         },
         {
           "path": "docs/design-system/tokens.json",
@@ -298,7 +298,7 @@
       "sources": [
         {
           "path": "docs/design-system/qualification/Containerfile",
-          "sha256": "940af6f03e4fda72a2701567616f3e81a51d21bbccb7389d4a8479c0b2b9a423"
+          "sha256": "4e50ef12ded60f41b4d46869c83d26944de76361c49f689dae177099ccd2e9ec"
         },
         {
           "path": "docs/design-system/qualification/exports/plate.html",
@@ -326,11 +326,11 @@
         },
         {
           "path": "docs/design-system/qualification/render.py",
-          "sha256": "b47f0a16a2b374b588b13ba4c728764e1fc6eea50d403e99d5e3238b49af0f36"
+          "sha256": "4d1f770b53d1bd6a8563925230ec6c558621c916ab29c5f81f2d75abef89f8cc"
         },
         {
           "path": "docs/design-system/qualification/runtime-lock.json",
-          "sha256": "8b7ace81605e12af3a5f1aaeaef38a8b3820b4bc0838232d4183486967dc0486"
+          "sha256": "32b4ada6497daa266222878324afb109f7f1ef895c9e171803eded0d833fce28"
         },
         {
           "path": "docs/design-system/tokens.json",
@@ -345,7 +345,7 @@
         },
         {
           "path": "docs/design-system/qualification/exports/plate.stl",
-          "sha256": "d639f0792a8870b62a8e151bc398959fef5f18deaac9bf0a1e9a75d2c8a427ee",
+          "sha256": "5e5756997948025aeb743d36b25a3b85aa4c88d99b1e5d2cb049f6326a477dca",
           "format": "stl"
         },
         {

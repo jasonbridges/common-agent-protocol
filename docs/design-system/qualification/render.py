@@ -93,6 +93,21 @@ def verify_runtime() -> None:
             )
 
 
+def order_facets(content: str) -> str:
+    """Write the same triangles in a fixed order.
+
+    OpenSCAD 2021.01 orders them by memory address, so equal runs differ.
+    """
+    facet = (
+        r"  facet normal [^\n]+\n    outer loop\n"
+        r"(?:      vertex [^\n]+\n){3}    endloop\n  endfacet\n"
+    )
+    match = re.fullmatch(rf"(solid [^\n]*\n)((?:{facet})+)(endsolid [^\n]*\n)", content)
+    if not match:
+        raise ValueError("unsupported ASCII STL layout")
+    return match[1] + "".join(sorted(re.findall(facet, match[2]))) + match[3]
+
+
 def check_mesh(path: Path) -> dict:
     """Check the actual OpenSCAD ASCII STL's topology, extent and model volume."""
     content = path.read_text(encoding="ascii")
@@ -235,7 +250,9 @@ def render(output_root: Path) -> None:
             str(HERE / "fixtures/plate.scad"),
         ]
     )
-    mesh = check_mesh(output / "plate.stl")
+    stl = output / "plate.stl"
+    stl.write_text(order_facets(stl.read_text(encoding="ascii")), encoding="ascii")
+    mesh = check_mesh(stl)
     command(
         [
             sys.executable,

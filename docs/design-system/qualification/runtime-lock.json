@@ -3,7 +3,7 @@
   "base_linux_amd64_manifest": "sha256:c385ec44d77c785e2364ac0c9b150809a0fdc17fde3dbf061e3dad07242c6a85",
   "platform": "linux/amd64",
   "qualification": "Local immutable image built from the committed Containerfile/npm lock; not published to a registry. Rebuilding must reproduce the runtime fingerprint before new output can be accepted.",
-  "qualified_image": "sha256:0b3ceaef84672f7c35c3210d49240f1422ff3dd70fec3294d039b35479176eb9",
+  "qualified_image": "sha256:f46068e7518fa2f43a9bb2a27964a7a5e79f74c325bbaef443de049c33644353",
   "replay_environment": {
     "LANG": "C.UTF-8",
     "LC_ALL": "C.UTF-8",

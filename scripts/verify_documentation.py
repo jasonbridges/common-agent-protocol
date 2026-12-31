@@ -70,6 +70,11 @@ SVG_ELEMENTS = {
     "line": {"x1", "y1", "x2", "y2"},
 }
 FENCE = re.compile(r"^\s*(" + chr(96) + r"{3,}|~{3,})(.*)$")
+# An escaped character, or a backtick run with its matching closing run if there is one.
+CODE_SPAN = re.compile(
+    rf"\\.|({chr(96)}+)(?!{chr(96)})(?:.+?(?<!{chr(96)})\1(?!{chr(96)}))?", re.DOTALL
+)
+BLOCK_START = re.compile(r"\s*(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|>|\|)")
 LINK_TARGET = re.compile(r"\(\s*(?:<([^>\n]+)>|([^\s)\n]+))")
 REFERENCE_DEF = re.compile(r"(?m)^\s{0,3}\[([^\]\n]+)\]:\s*(?:<([^>\n]+)>|([^\s\n]+))")
 REFERENCE_USE = re.compile(r"(?<!\\)\[([^\]\n]+)\]\[([^\]\n]*)\]")
@@ -296,6 +301,51 @@ def fence_open(line: str) -> re.Match | None:
     return None if m and m[1][0] == chr(96) and chr(96) in m[2] else m
 
 
+def without_code_spans(text: str) -> str:
+    """Remove inline code per paragraph and keep every line boundary.
+
+    A span can wrap over lines, but it ends with its paragraph or list item.
+    """
+
+    def blank(match: re.Match) -> str:
+        span = match[0]
+        if span[0] != chr(96) or span == match[1]:
+            return span  # An escape, or a run without a closing run.
+        return "\n" * span.count("\n")
+
+    result = []
+    block = []
+    marker = None
+
+    def flush() -> None:
+        if block:
+            result.append(CODE_SPAN.sub(blank, "\n".join(block)))
+            block.clear()
+
+    for line in text.split("\n"):
+        fence = FENCE.match(line) if marker else fence_open(line)
+        if marker or fence:
+            flush()
+            result.append(line)
+            if not marker:
+                marker = fence[1]
+            elif (
+                fence
+                and fence[1][0] == marker[0]
+                and len(fence[1]) >= len(marker)
+                and not fence[2].strip()
+            ):
+                marker = None
+            continue
+        if not line.strip() or BLOCK_START.match(line):
+            flush()
+        block.append(line)
+        if not line.strip() or HEADING.match(line):
+            flush()
+    flush()
+    return "\n".join(result)
+
+
 def without_comments(text: str) -> str:
     """Blank HTML comments outside code and keep every line boundary.
 
@@ -333,6 +383,9 @@ def without_comments(text: str) -> str:
             elif line.startswith("<!--", position):
                 commented = True
                 position += 4
+            elif line[position] == "\\":
+                kept.append(line[position : position + 2])
+                position += 2
             elif line[position] == chr(96):
                 run = re.match(chr(96) + "+", line[position:])[0]
                 span = re.match(
@@ -376,7 +429,10 @@ def visible_markdown(text: str, *, strip_inline_code: bool = True) -> str:
     """Remove fenced and inline code, not ordinary headings or prose."""
     marker = None
     result = []
-    for line in without_comments(text).splitlines():
+    text = without_comments(text)
+    if strip_inline_code:
+        text = without_code_spans(text)
+    for line in text.splitlines():
         m = FENCE.match(line) if marker else fence_open(line)
         if marker:
             if (
@@ -391,11 +447,7 @@ def visible_markdown(text: str, *, strip_inline_code: bool = True) -> str:
             marker = m[1]
             result.append("")
         else:
-            result.append(
-                re.sub(r"(" + chr(96) + r"+).*?\1", "", line)
-                if strip_inline_code
-                else line
-            )
+            result.append(line)
     return "\n".join(result)
 
 
@@ -405,7 +457,10 @@ def markdown_anchors(raw: str) -> set[str]:
     marker = None
     result = set()
     seen = {}
-    lines = without_comments(raw).splitlines()
+    raw = without_comments(raw)
+    lines = raw.splitlines()
+    # A tag inside inline code is text. Headings keep their code text for the slug.
+    outside_code = without_code_spans(raw).splitlines()
     for index, line in enumerate(lines):
         m = FENCE.match(line) if marker else fence_open(line)
         if marker:
@@ -420,7 +475,7 @@ def markdown_anchors(raw: str) -> set[str]:
         if m:
             marker = m[1]
             continue
-        result.update(EXPLICIT_ANCHOR.findall(line))
+        result.update(EXPLICIT_ANCHOR.findall(outside_code[index]))
         heading = HEADING.match(line)
         name = heading[1] if heading else ""
         if (

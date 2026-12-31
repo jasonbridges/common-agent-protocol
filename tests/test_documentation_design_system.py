@@ -227,6 +227,35 @@ class DocumentationTests(unittest.TestCase):
         with self.assertRaisesRegex(verify.ValidationError, "not linked"):
             self.run_check()
 
+    def test_anchor_syntax_inside_inline_code_is_not_an_anchor(self):
+        text = '# The `code` heading\n\nWrite `<a id="shown"></a>` or ``<a id="two"></a>``.\n\n<a id="real"></a> `x`\n'
+        self.assertEqual({"the-code-heading", "real"}, verify.markdown_anchors(text))
+        path = self.root / "docs/architecture.md"
+        path.write_text(
+            path.read_text() + '\nUse `<a id="shown"></a>`.\n[Jump](#shown)\n'
+        )
+        with self.assertRaisesRegex(verify.ValidationError, "missing heading anchor"):
+            self.run_check()
+
+    def test_code_spans_wrap_and_escapes_do_not_open_one(self):
+        tag = '<a id="q"></a>'
+        for text, anchors in (
+            (f"x `a\nb` {tag} and `c` y", {"q"}),
+            (f"x `a\n{tag} b` y", set()),
+            (f"x \\`{tag}\\` y", {"q"}),
+            (f"\\` {tag} `c`", {"q"}),
+            (f"x \\``{tag}` y", set()),
+            (f"x ``{tag}` y", {"q"}),
+            (f"- `a\n- {tag} b`", {"q"}),
+            (f"x `a\n\n{tag} b`", {"q"}),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(anchors, verify.markdown_anchors(text))
+                link = text.replace(tag, "[c](d.md)")
+                self.assertEqual(
+                    ["d.md"] if anchors else [], verify.markdown_targets(link)[1]
+                )
+
     def test_comment_syntax_inside_code_stays_visible(self):
         text = "`<!--` [one](a.md)\n```\n<!--\n```\n[two](b.md)\n<!-- x\ny --> [three](c.md)"
         self.assertEqual(["a.md", "b.md", "c.md"], verify.markdown_targets(text)[1])
@@ -550,6 +579,24 @@ class QualificationAdapterTests(unittest.TestCase):
         shutil.which("mmdc") and shutil.which("openscad"),
         "requires the locked qualification runtime",
     )
+    def test_stl_triangles_have_a_fixed_order(self):
+        spec = importlib.util.spec_from_file_location(
+            "qualification_render", self.package / "render.py"
+        )
+        render = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(render)
+        text = (self.package / "exports/plate.stl").read_text()
+        self.assertEqual(text, render.order_facets(text))
+        lines = text.splitlines(keepends=True)
+        facets = ["".join(lines[i : i + 7]) for i in range(1, len(lines) - 1, 7)]
+        self.assertEqual(532, len(facets))
+        shuffled = lines[0] + "".join(reversed(facets)) + lines[-1]
+        self.assertNotEqual(text, shuffled)
+        self.assertEqual(text, render.order_facets(shuffled))
+        for bad in (text.replace("endfacet", "endfacetx", 1), "solid x\n", ""):
+            with self.assertRaisesRegex(ValueError, "STL layout"):
+                render.order_facets(bad)
+
     def test_runtime_mismatch_stops_before_writing_outputs(self):
         package = self.root / "source/docs/design-system/qualification"
         package.mkdir(parents=True)
