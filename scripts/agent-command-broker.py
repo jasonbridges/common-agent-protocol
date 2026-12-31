@@ -14,9 +14,12 @@ import binascii
 import contextlib
 import fnmatch
 import hashlib
+import http.client
 import json
 import os
 import re
+import signal
+import socket
 import sys
 import time
 import urllib.error
@@ -325,46 +328,131 @@ class V2Command:
 Command = Request | V2Command
 
 
+@contextlib.contextmanager
+def _request_deadline():
+    """The Linux broker CLI owns the main thread and must not displace an existing timer."""
+    if not hasattr(signal, "setitimer") or signal.getitimer(signal.ITIMER_REAL) != (
+        0.0,
+        0.0,
+    ):
+        raise BrokerError("Cannot reserve an API deadline timer")
+
+    def expire(_signum: int, _frame: Any) -> None:
+        raise BrokerError("GitHub API request deadline expired")
+
+    try:
+        previous = signal.signal(signal.SIGALRM, expire)
+    except ValueError as exc:
+        raise BrokerError("The broker client requires the main thread") from exc
+    try:
+        deadline = time.monotonic() + 30
+        signal.setitimer(signal.ITIMER_REAL, 30.0)
+        yield deadline
+        if time.monotonic() >= deadline:
+            raise BrokerError("GitHub API request deadline expired")
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+def _provider_json(raw: bytes) -> Any:
+    """An ambiguous object cannot establish a commit identity or a definitive refusal."""
+
+    def unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        fields = dict(pairs)
+        if len(fields) != len(pairs):
+            raise ValueError("Duplicate GitHub response field")
+        return fields
+
+    def invalid(_value: str) -> None:
+        raise ValueError("Invalid JSON constant")
+
+    return json.loads(
+        raw.decode("utf-8"), object_pairs_hook=unique, parse_constant=invalid
+    )
+
+
 class GH:
     def __init__(self, token: str):
         if not token:
             raise BrokerError("GitHub token is required")
         self.token = token
+        self.read_retries_left = 3
         self.root = f"https://api.github.com/repos/{get_repo()}"
 
     def call(
         self, method: str, path: str, payload: Any = None, allow_404: bool = False
     ) -> Any:
-        url = path if path.startswith("https://") else self.root + path
-        data = (
-            None
-            if payload is None
-            else json.dumps(payload, separators=(",", ":")).encode()
-        )
-        headers = {
-            "Accept": "application/vnd.github+json",
-            "Authorization": f"Bearer {self.token}",
-            "X-GitHub-Api-Version": "2022-11-28",
-            "User-Agent": f"{get_repo().split('/')[-1]}-agent-command-broker",
-        }
-        if data is not None:
-            headers["Content-Type"] = "application/json"
-        try:
-            with urllib.request.urlopen(
-                urllib.request.Request(url, data=data, headers=headers, method=method),
-                timeout=30,
-            ) as r:
-                raw = r.read()
-                return None if not raw else json.loads(raw)
-        except urllib.error.HTTPError as e:
-            if allow_404 and e.code == 404:
-                return None
-            detail = e.read().decode(errors="replace")[:1500]
-            raise BrokerError(
-                f"GitHub API {e.code} for {method} {path}: {detail}"
-            ) from e
-        except urllib.error.URLError as e:
-            raise BrokerError(f"GitHub API request failed: {e.reason}") from e
+        with _request_deadline() as deadline:
+            url = path if path.startswith("https://") else self.root + path
+            data = (
+                None
+                if payload is None
+                else json.dumps(payload, separators=(",", ":")).encode()
+            )
+            headers = {
+                "Accept": "application/vnd.github+json",
+                "Authorization": f"Bearer {self.token}",
+                "X-GitHub-Api-Version": "2022-11-28",
+                "User-Agent": f"{get_repo().split('/')[-1]}-agent-command-broker",
+            }
+            if data is not None:
+                headers["Content-Type"] = "application/json"
+            # Only GET can retry, once per request and at most three times per client.
+            # A lost write response needs operation-specific evidence, never generic replay.
+            retry = method == "GET"
+            timeout = 30.0
+            while True:
+                try:
+                    request = urllib.request.Request(
+                        url, data=data, headers=headers, method=method
+                    )
+                    with urllib.request.urlopen(request, timeout=timeout) as response:
+                        raw = response.read()
+                        return None if not raw else _provider_json(raw)
+                except urllib.error.HTTPError as exc:
+                    with exc:
+                        if allow_404 and exc.code == 404:
+                            return None
+                        try:
+                            detail = exc.read(1500).decode(errors="replace")
+                        except (OSError, http.client.HTTPException):
+                            detail = "unavailable response body"
+                    raise BrokerError(
+                        f"GitHub API {exc.code} for {method} {path}: {detail}"
+                    ) from exc
+                except (OSError, http.client.HTTPException) as exc:
+                    cause = (
+                        exc.reason if isinstance(exc, urllib.error.URLError) else exc
+                    )
+                    transient = isinstance(
+                        cause,
+                        (TimeoutError, ConnectionError, http.client.IncompleteRead),
+                    )
+                    if isinstance(cause, socket.gaierror):
+                        transient = cause.errno in {
+                            socket.EAI_AGAIN,
+                            getattr(socket, "EAI_NODATA", None),
+                        }
+                    if not (
+                        retry
+                        and transient
+                        and getattr(self, "read_retries_left", 0) > 0
+                        and time.monotonic() + 0.25 < deadline
+                    ):
+                        raise BrokerError(
+                            f"GitHub API {method} transport failed ({type(cause).__name__})"
+                        ) from exc
+                    self.read_retries_left -= 1
+                    retry = False
+                    time.sleep(0.25)
+                    timeout = deadline - time.monotonic()
+                    if timeout <= 0:
+                        raise BrokerError(
+                            "GitHub API read retry deadline expired"
+                        ) from exc
+                except (ValueError, RecursionError) as exc:
+                    raise BrokerError(f"Invalid GitHub API {method} response") from exc
 
     def get(self, path: str, allow_404: bool = False) -> Any:
         return self.call("GET", path, allow_404=allow_404)
@@ -1412,16 +1500,180 @@ def _find_claim_provenance(gh: GH, req: Request) -> dict[str, Any]:
     return matches_found[0]
 
 
-def _advance_ref_idempotent(gh: GH, branch: str, new_sha: str) -> None:
+@dataclass(frozen=True)
+class RefEvidence:
+    """The exact commit we submitted, independent of the later branch observation."""
+
+    parent: str
+    parent_tree: str
+    tree: str
+    message: str
+    files: tuple[File, ...]
+    issue: int
+    pr_number: int | None = None
+
+
+def _read_updated_ref(
+    gh: GH, branch: str, previous: str | None
+) -> tuple[str | None, bool]:
+    """Only a known previous tip can be stale. Never wait past an observed competing tip."""
+    observed = gh.branch_sha(branch)
+    if previous is None or observed != previous:
+        return observed, False
+    for delay in (0.25, 0.5):
+        time.sleep(delay)
+        observed = gh.branch_sha(branch)
+        if observed != previous:
+            break
+    return observed, True
+
+
+def _parent_tree_id(gh: GH, parent: str) -> str:
+    """Require the returned immutable parent to identify the tree we inherit."""
+    commit = gh.get(f"/git/commits/{parent}")
+    if not isinstance(commit, dict) or commit.get("sha") != parent:
+        raise BrokerError("Wrong parent commit")
+    tree = commit.get("tree")
+    oid = tree.get("sha") if isinstance(tree, dict) else None
+    if not isinstance(oid, str) or not SHA_RE.fullmatch(oid):
+        raise BrokerError("Malformed parent tree")
+    return oid
+
+
+def _evidence_tree(gh: GH, oid: str) -> dict[str, tuple[str, str, str]]:
+    """Read complete immutable entries. A compare view may collapse renames or omit no-ops."""
+    if not isinstance(oid, str) or not SHA_RE.fullmatch(oid):
+        raise BrokerError("Invalid evidence tree ID")
+    tree = gh.get(f"/git/trees/{oid}?recursive=1")
+    if (
+        not isinstance(tree, dict)
+        or tree.get("sha") != oid
+        or tree.get("truncated") is not False
+        or not isinstance(tree.get("tree"), list)
+        or len(tree["tree"]) > 100_000
+    ):
+        raise BrokerError("Incomplete evidence tree")
+    entries = {}
+    seen = set()
+    for row in tree["tree"]:
+        if not isinstance(row, dict):
+            raise BrokerError("Malformed tree entry")
+        path, mode, kind, sha = (row.get(k) for k in ("path", "mode", "type", "sha"))
+        if (
+            not isinstance(path, str)
+            or not path
+            or path in seen
+            or not isinstance(sha, str)
+            or not SHA_RE.fullmatch(sha)
+            or (mode, kind)
+            not in (
+                ("040000", "tree"),
+                ("100644", "blob"),
+                ("100755", "blob"),
+                ("120000", "blob"),
+                ("160000", "commit"),
+            )
+        ):
+            raise BrokerError("Invalid or duplicate evidence entry")
+        if "\0" in path or any(piece in ("", ".", "..") for piece in path.split("/")):
+            raise BrokerError("Invalid evidence path")
+        seen.add(path)
+        if kind != "tree":
+            entries[path] = (mode, kind, sha)
+    # Every directory must have children, and each nested path must have a directory.
+    directories = seen.difference(entries)
+    if directories != {path.rpartition("/")[0] for path in seen if "/" in path}:
+        raise BrokerError("Incomplete or empty evidence directory")
+    return entries
+
+
+def _verify_ref_evidence(gh: GH, branch: str, sha: str, expected: RefEvidence) -> None:
+    commit = gh.get(f"/git/commits/{sha}")
+    if not isinstance(commit, dict) or commit.get("sha") != sha:
+        raise BrokerError("Wrong candidate commit")
+    parents = commit.get("parents")
+    if (
+        not isinstance(parents, list)
+        or len(parents) != 1
+        or not isinstance(parents[0], dict)
+        or parents[0].get("sha") != expected.parent
+        or commit.get("message") != expected.message
+        or (commit.get("tree") or {}).get("sha") != expected.tree
+    ):
+        raise BrokerError(
+            "Candidate commit does not match the submitted parent, tree or message"
+        )
+    for role in ("author", "committer"):
+        person = commit.get(role)
+        if (
+            not isinstance(person, dict)
+            or person.get("name") != get_bot_name()
+            or person.get("email") != get_bot_email()
+        ):
+            raise BrokerError("Candidate commit identity mismatch")
+
+    # Apply the exact submitted delta to the parent tree used at creation. This
+    # accounts for every unchanged file, executable bit, deletion and rename.
+    if _parent_tree_id(gh, expected.parent) != expected.parent_tree:
+        raise BrokerError("Parent tree changed during confirmation")
+    intended = _evidence_tree(gh, expected.parent_tree)
+    for file in expected.files:
+        if file.sha is None:
+            if intended.pop(file.path, None) is None:
+                raise BrokerError("Unconfirmed deletion")
+        else:
+            intended[file.path] = (file.mode, "blob", file.sha)
+    if _evidence_tree(gh, expected.tree) != intended:
+        raise BrokerError("Candidate tree differs from the submitted manifest")
+    if expected.pr_number is not None:
+        pr = gh.get(f"/pulls/{expected.pr_number}")
+        if (
+            not isinstance(pr, dict)
+            or pr.get("state") != "open"
+            or pr.get("number") != expected.pr_number
+            or not _pr_maps_issue(pr, expected.issue, branch)
+            or pr["head"].get("sha") != sha
+            or (pr["base"].get("repo") or {}).get("full_name") != get_repo()
+            or (pr.get("user") or {}).get("type") != "Bot"
+            or (pr.get("user") or {}).get("login") != get_bot_name()
+        ):
+            raise BrokerError("Canonical PR has not confirmed the candidate commit")
+    if gh.branch_sha(branch) != sha:
+        raise BrokerError("Branch moved during confirmation")
+
+
+def _advance_ref_idempotent(
+    gh: GH, branch: str, new_sha: str, *, evidence: RefEvidence | None = None
+) -> None:
     path = "/git/refs/heads/" + urllib.parse.quote(branch, safe="/")
+    failure: BrokerError | None = None
+    observed = None
     try:
         gh.patch(path, {"sha": new_sha, "force": False})
-    except BrokerError:
-        if gh.branch_sha(branch) == new_sha:
-            return
-        raise
-    if gh.branch_sha(branch) != new_sha:
-        raise BrokerError("Branch ref did not advance to the expected commit")
+    except BrokerError as exc:
+        failure = exc
+    try:
+        observed, waited = _read_updated_ref(
+            gh, branch, evidence.parent if evidence else None
+        )
+        if observed != new_sha:
+            if failure:
+                raise failure
+            raise BrokerError("Branch ref did not advance to the expected commit")
+        if evidence and (waited or failure):
+            _verify_ref_evidence(gh, branch, new_sha, evidence)
+    except (BrokerError, KeyError, TypeError, AttributeError) as exc:
+        if evidence is None:
+            raise
+        disposition = (
+            "unknown"
+            if observed in (None, evidence.parent, new_sha)
+            else f"competing head {observed}"
+        )
+        raise BrokerError(
+            f"Ref update unconfirmed for {branch} ({disposition}): previous {evidence.parent}, "
+            f"candidate {new_sha}, tree {evidence.tree}. Inspect the branch and PR before retrying."
+        ) from exc
 
 
 def _issue_milestone(issue: dict[str, Any]) -> int:
@@ -1468,12 +1720,8 @@ def _ensure_reviewer_if_ready(gh: GH, pr: dict[str, Any]) -> None:
         raise BrokerError("Reviewer request verification failed")
 
 
-def _create_initial_commit(gh: GH, req: Request) -> str:
-    base = gh.get(f"/git/commits/{req.base_sha}")
-    try:
-        base_tree = base["tree"]["sha"]
-    except (KeyError, TypeError) as exc:
-        raise BrokerError("Malformed base commit") from exc
+def _create_initial_commit(gh: GH, req: Request) -> tuple[str, RefEvidence]:
+    base_tree = _parent_tree_id(gh, req.base_sha)
     tree = gh.post(
         "/git/trees",
         {
@@ -1484,6 +1732,12 @@ def _create_initial_commit(gh: GH, req: Request) -> str:
             ],
         },
     )
+    if (
+        not isinstance(tree, dict)
+        or not isinstance(tree.get("sha"), str)
+        or not SHA_RE.fullmatch(tree["sha"])
+    ):
+        raise BrokerError("GitHub returned malformed tree SHA")
     identity = {"name": get_bot_name(), "email": get_bot_email()}
     commit = gh.post(
         "/git/commits",
@@ -1498,7 +1752,9 @@ def _create_initial_commit(gh: GH, req: Request) -> str:
     sha = str(commit.get("sha") or "")
     if not SHA_RE.fullmatch(sha):
         raise BrokerError("GitHub returned malformed commit SHA")
-    return sha
+    return sha, RefEvidence(
+        req.base_sha, base_tree, tree["sha"], req.message, req.files, req.issue
+    )
 
 
 def _create_initial_pr(gh: GH, req: Request) -> dict[str, Any]:
@@ -1526,8 +1782,8 @@ def mutate(gh: GH, req: Request, materialized: dict[str, Any]) -> tuple[int, str
     gh.post("/git/refs", {"ref": f"refs/heads/{req.branch}", "sha": req.base_sha})
     gh.post(f"/issues/{req.issue}/comments", {"body": _claim_body(req)})
     try:
-        commit_sha = _create_initial_commit(gh, req)
-        _advance_ref_idempotent(gh, req.branch, commit_sha)
+        commit_sha, evidence = _create_initial_commit(gh, req)
+        _advance_ref_idempotent(gh, req.branch, commit_sha, evidence=evidence)
         pr = _create_initial_pr(gh, req)
         number = int(pr["number"])
         _ensure_pr_milestone(gh, pr, milestone)
@@ -1693,8 +1949,8 @@ def mutate_resume(
         req2, state2, _ = validate_resume(gh, cmd)
         if req2 != req or state2 != "at-base":
             raise BrokerError("Resume state changed before branch advancement")
-        commit_sha = _create_initial_commit(gh, req)
-        _advance_ref_idempotent(gh, req.branch, commit_sha)
+        commit_sha, evidence = _create_initial_commit(gh, req)
+        _advance_ref_idempotent(gh, req.branch, commit_sha, evidence=evidence)
         if gh.branch_sha(req.branch) != commit_sha:
             raise BrokerError("Resume branch did not reach the expected commit")
         _validate_resumed_head(gh, req, commit_sha)
@@ -1789,13 +2045,11 @@ def mutate_planning(gh: GH, cmd: V2Command) -> str:
     return result
 
 
-def _work_update_commit(gh: GH, cmd: V2Command, files: tuple[File, ...]) -> str:
+def _work_update_commit(
+    gh: GH, cmd: V2Command, files: tuple[File, ...], pr_number: int
+) -> tuple[str, RefEvidence]:
     expected_head = str(cmd.payload["expected_head_sha"])
-    base = gh.get(f"/git/commits/{expected_head}")
-    try:
-        base_tree = base["tree"]["sha"]
-    except (KeyError, TypeError) as exc:
-        raise BrokerError("Malformed work.update base commit") from exc
+    base_tree = _parent_tree_id(gh, expected_head)
     tree = gh.post(
         "/git/trees",
         {
@@ -1806,6 +2060,12 @@ def _work_update_commit(gh: GH, cmd: V2Command, files: tuple[File, ...]) -> str:
             ],
         },
     )
+    if (
+        not isinstance(tree, dict)
+        or not isinstance(tree.get("sha"), str)
+        or not SHA_RE.fullmatch(tree["sha"])
+    ):
+        raise BrokerError("GitHub returned malformed tree SHA")
     identity = {"name": get_bot_name(), "email": get_bot_email()}
     commit = gh.post(
         "/git/commits",
@@ -1820,7 +2080,15 @@ def _work_update_commit(gh: GH, cmd: V2Command, files: tuple[File, ...]) -> str:
     sha = str(commit.get("sha") or "")
     if not SHA_RE.fullmatch(sha):
         raise BrokerError("GitHub returned malformed work.update commit SHA")
-    return sha
+    return sha, RefEvidence(
+        expected_head,
+        base_tree,
+        tree["sha"],
+        cmd.payload["commit_message"],
+        files,
+        cmd.source_issue,
+        pr_number,
+    )
 
 
 def mutate_work_update(
@@ -1834,9 +2102,9 @@ def mutate_work_update(
     issue, pr, files = validate_work_update(gh, cmd, verify_blobs=False)
     issue_number = int(cmd.payload["issue"])
     branch = branch_for_issue(issue_number)
-    commit_sha = _work_update_commit(gh, cmd, files)
-    _advance_ref_idempotent(gh, branch, commit_sha)
     pr_number = int(pr["number"])
+    commit_sha, evidence = _work_update_commit(gh, cmd, files, pr_number)
+    _advance_ref_idempotent(gh, branch, commit_sha, evidence=evidence)
     if "pr" in cmd.payload:
         metadata = cmd.payload["pr"]
         updated = gh.patch(
