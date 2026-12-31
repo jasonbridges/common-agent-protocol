@@ -312,6 +312,7 @@ class FakeGH:
             row = {
                 "number": 99,
                 "html_url": "https://example/99",
+                "draft": data.get("draft", False),
                 "title": data["title"],
                 "body": data["body"],
                 "head": {"ref": data["head"], "repo": {"full_name": broker.REPO}},
@@ -537,7 +538,15 @@ class Tests(unittest.TestCase):
         g.comment_body += "x"
         self.assertRaises(broker.BrokerError, broker.verify_comment, g, r)
 
-    def test_successful_mutation_is_issue_scoped(self):
+    def assert_draft_created(self, g):
+        created = [data for path, data in g.posts if path == "/pulls"]
+        self.assertEqual(len(created), 1)
+        self.assertIs(created[0].get("draft"), True)
+        self.assertFalse(
+            any(path.endswith("/requested_reviewers") for path, _ in g.posts)
+        )
+
+    def test_successful_mutation_opens_issue_scoped_draft(self):
         r = self.req()
         g = FakeGH()
         materialized = broker.materialize_blobs(g, r)
@@ -548,6 +557,7 @@ class Tests(unittest.TestCase):
         pr_payload = next(data for path, data in g.posts if path == "/pulls")
         self.assertEqual(pr_payload["base"], "main")
         self.assertEqual(pr_payload["head"], "work/issue-362")
+        self.assert_draft_created(g)
         self.assertFalse(any(path == "/merges" for path, _ in g.posts))
 
     def test_app_execution_recreates_preflight_verified_blob(self):
@@ -581,6 +591,7 @@ class Tests(unittest.TestCase):
         return {
             "number": 99,
             "html_url": "https://example/99",
+            "draft": False,
             "title": "fix(deploy): privileged validator (#362)",
             "body": PR_BODY,
             "head": {
@@ -716,6 +727,9 @@ class Tests(unittest.TestCase):
         self.assertEqual(number, 99)
         self.assertEqual(sha, "e" * 40)
         self.assertEqual(g.branch_head, "e" * 40)
+        self.assertIn(
+            ("/pulls/99/requested_reviewers", {"reviewers": ["jasonbridges"]}), g.posts
+        )
         stale = self.v2(
             work_update_payload(expected_head_sha="1" * 40),
             source_issue=362,
@@ -752,7 +766,7 @@ class Tests(unittest.TestCase):
         g = FakeGH()
         g.branch = True
         g.branch_head = "f" * 40
-        g.pulls = [self.canonical_pr()]
+        g.pulls = [self.canonical_pr() | {"draft": True}]
         g.pull_file_map[99] = {"deploy/manifest.json"}
         new_body = PR_BODY + "\nextra detail\n"
         cmd = self.v2(
@@ -764,7 +778,13 @@ class Tests(unittest.TestCase):
         )
         materialized = broker.materialize_file_set(g, broker._files_for_v2(cmd))
         broker.mutate_work_update(g, cmd, materialized)
-        self.assertTrue(any(path == "/pulls/99" for path, _ in g.patches))
+        self.assertEqual(
+            [data for path, data in g.patches if path == "/pulls/99"],
+            [cmd.payload["pr"]],
+        )
+        self.assertFalse(
+            any(path.endswith("/requested_reviewers") for path, _ in g.posts)
+        )
         self.assertFalse(any(path == "/merges" for path, _ in g.posts))
 
     def _resume_fixture(self, *, head=None, with_pr=False):
@@ -804,6 +824,7 @@ class Tests(unittest.TestCase):
         number, _ = broker.mutate_resume(g, cmd, materialized)
         self.assertEqual(number, 99)
         self.assertEqual(g.branch_head, "e" * 40)
+        self.assert_draft_created(g)
 
     def test_resume_commit_only_opens_pr_without_rewriting_branch(self):
         g, req, cmd = self._resume_fixture(head="e" * 40)
@@ -811,17 +832,29 @@ class Tests(unittest.TestCase):
         self.assertEqual((original, state), (req, "commit-only"))
         number, _ = broker.mutate_resume(g, cmd, {})
         self.assertEqual(number, 99)
+        self.assert_draft_created(g)
         ref_patches = [row for row in g.patches if row[0].startswith("/git/refs/")]
         self.assertEqual(ref_patches, [])
 
     def test_resume_matching_existing_pr_is_idempotent(self):
-        g, _, cmd = self._resume_fixture(head="e" * 40, with_pr=True)
-        _, state, _ = broker.validate_resume(g, cmd)
-        self.assertEqual(state, "pr-exists")
-        before = len([row for row in g.posts if row[0] == "/pulls"])
-        number, _ = broker.mutate_resume(g, cmd, {})
-        after = len([row for row in g.posts if row[0] == "/pulls"])
-        self.assertEqual((number, before, after), (99, 0, 0))
+        for draft in (True, False):
+            with self.subTest(draft=draft):
+                g, _, cmd = self._resume_fixture(head="e" * 40, with_pr=True)
+                g.pulls[0]["draft"] = draft
+                _, state, _ = broker.validate_resume(g, cmd)
+                self.assertEqual(state, "pr-exists")
+                number, _ = broker.mutate_resume(g, cmd, {})
+                self.assertEqual(number, 99)
+                self.assertFalse(any(path == "/pulls" for path, _ in g.posts))
+                self.assertFalse(any(path == "/pulls/99" for path, _ in g.patches))
+                requests = [
+                    data
+                    for path, data in g.posts
+                    if path == "/pulls/99/requested_reviewers"
+                ]
+                self.assertEqual(
+                    requests, [] if draft else [{"reviewers": ["jasonbridges"]}]
+                )
 
     def test_resume_rejects_missing_provenance_and_unexpected_advance(self):
         g, _, cmd = self._resume_fixture()
@@ -1015,6 +1048,23 @@ class Tests(unittest.TestCase):
             data["body"] for path, data in g.posts if path == "/issues/362/comments"
         ][-1]
         self.assertIn(f"- Milestone: #{MILESTONE['number']}", success)
+        self.assertNotIn("Reviewer requested", success)
+        self.assertIn("draft", success.lower())
+
+    def test_unconfirmed_draft_creation_is_not_retried_or_reported_as_success(self):
+        class UnconfirmedDraft(FakeGH):
+            def post(self, path, data):
+                row = super().post(path, data)
+                if path == "/pulls":
+                    row["draft"] = False
+                return row
+
+        g = UnconfirmedDraft()
+        req = self.req()
+        with self.assertRaisesRegex(broker.BrokerError, "did not confirm draft"):
+            broker.mutate(g, req, broker.materialize_blobs(g, req))
+        self.assert_draft_created(g)
+        self.assertTrue(g.posts[-1][1]["body"].startswith("BOT BROKER FAILURE"))
 
     def test_initial_pr_fails_closed_when_milestone_cannot_be_verified(self):
         g = FakeGH()
