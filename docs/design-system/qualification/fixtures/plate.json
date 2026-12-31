@@ -1,0 +1,10 @@
+{
+  "revision": "A",
+  "units": "mm",
+  "width": 60,
+  "height": 36,
+  "thickness": 3,
+  "hole_diameter": 4,
+  "hole_pitch": 40,
+  "facets": 64
+}

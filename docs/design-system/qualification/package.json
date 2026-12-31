@@ -1,0 +1,9 @@
+{
+  "name": "cap-documentation-renderer-fixtures",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Pinned tools for offline synthetic documentation qualification",
+  "dependencies": {
+    "@mermaid-js/mermaid-cli": "11.12.0"
+  }
+}

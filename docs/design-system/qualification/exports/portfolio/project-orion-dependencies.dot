@@ -1,0 +1,16 @@
+// Renderer: 2.43.0
+digraph dependencies {
+graph [rankdir=LR, splines=ortho, outputorder=edgesfirst, bgcolor="#FFFFFF", pad="0.3", nodesep="0.45", ranksep="0.45", fontname="DejaVu Sans", fontsize=17];
+node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=17, margin="0.21,0.17", penwidth=1.5];
+edge [color="#64748B", penwidth=1.7, arrowsize=0.75];
+"design" [label="Architecture\naccepted\nComplete", fillcolor="#DDF4EA", color="#15523E", fontcolor="#1C2B3C"];
+"gate" [label="Integration review\nNot started", fillcolor="#E9EDF2", color="#354659", fontcolor="#1C2B3C"];
+"gateway" [label="Gateway model\nIn flight", fillcolor="#E4EEFF", color="#193E78", fontcolor="#1C2B3C"];
+"isolation" [label="Isolation model\nBlocked", fillcolor="#FFF1D2", color="#775000", fontcolor="#1C2B3C"];
+"live" [label="Pilot\nqualification\nNot started", fillcolor="#E9EDF2", color="#354659", fontcolor="#1C2B3C"];
+"design" -> "gateway" [tailport=e, headport=w];
+"design" -> "isolation" [tailport=e, headport=w];
+"gateway" -> "gate" [tailport=e, headport=w];
+"isolation" -> "gate" [tailport=e, headport=w];
+"gate" -> "live" [tailport=e, headport=w];
+}

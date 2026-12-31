@@ -15,6 +15,7 @@ This repository defines project-agnostic agent operating rules:
 - Agent identities (`agent-env.sh`) and remote command broker envelopes
 - Shared [code-quality, language, and testing guides](docs/code-quality/README.md) (including [Rust](docs/code-quality/rust.md), [C/C++](docs/code-quality/cpp.md), Python, Go, Shell, Bazel, and [test design](docs/testing/test-design.md))
 - Reusable [substantive PR review playbook template](templates/REVIEWERS.md)
+- Shared [documentation design system](docs/design-system/README.md), [authoring skills](skills/README.md), [templates](templates/documentation/README.md), and [consumer integration](docs/design-system/integration.md)
 - Forbidden shortcuts and safe ambiguity fallbacks
 - Break-glass emergency procedures
 

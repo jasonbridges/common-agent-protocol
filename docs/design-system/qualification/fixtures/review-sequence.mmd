@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant C as Candidate
+    participant V as Validator
+    participant R as Reviewer
+    participant A as Audit
+    C->>V: Submit source
+    alt Source checks pass
+        V->>R: Request independent review
+        R->>A: Record review outcome
+    else Source checks fail
+        V-->>C: Request repair
+        V->>A: Record failed checks
+    end
+    Note over C,A: Synthetic model. Source checks do not establish live readiness

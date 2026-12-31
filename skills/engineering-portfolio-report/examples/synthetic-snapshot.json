@@ -1,0 +1,60 @@
+{
+  "schema_version": "1",
+  "mode": "fixture",
+  "report": {
+    "title": "Synthetic Engineering Portfolio Review",
+    "repository": "example/repo",
+    "audience": "Engineering director",
+    "as_of": "2026-11-11T10:00:00-08:00",
+    "window_start": "2026-11-04",
+    "window_end": "2026-11-11",
+    "verdict": "Illustrative only. These projects and results are invented test fixtures, not production evidence.",
+    "selection_rationale": "Two imaginary programs selected to test all report states and source links"
+  },
+  "projects": [
+    {
+      "id": "project-orion",
+      "name": "Project Orion",
+      "milestone": "M-Example",
+      "summary": "Synthetic platform design and secure execution work.",
+      "priority": "P0",
+      "decision_needed": "Use the synthetic gate model only for fixture testing.",
+      "work_items": [
+        {
+          "id": "design", "title": "Accepted synthetic architecture", "status": "complete", "stage": "design", "evidence_level": "accepted", "source_url": "https://example.invalid/issue/design", "observed_at": "2026-11-11T09:00:00-08:00", "evidence": "Illustrative design is marked accepted.", "next_step": "Keep operational qualification separate."
+        },
+        {
+          "id": "gateway", "title": "Gateway model", "status": "in_flight", "stage": "source", "evidence_level": "source_only", "source_url": "https://example.invalid/pr/gateway", "observed_at": "2026-11-11T09:30:00-08:00", "evidence": "Synthetic source tests reported green.", "next_step": "Obtain a separate exact-head review."
+        },
+        {
+          "id": "live", "title": "Live worker qualification", "status": "not_started", "stage": "live", "evidence_level": "unverified", "source_url": "https://example.invalid/issue/live", "observed_at": "2026-11-11T09:50:00-08:00", "evidence": "No live qualification has been performed.", "next_step": "Run a disposable sandbox pilot."
+        }
+      ],
+      "dependencies": [{"from":"gateway","to":"live"}],
+      "metrics": [{"name":"Cold unit test","value":525,"unit":"seconds","sample_size":5,"source_url":"https://example.invalid/run/525","observed_at":"2026-11-10T11:00:00-08:00"}],
+      "risks": [{"description":"No qualified sandbox","mitigation":"Prove execution in a disposable isolated VM","source_url":"https://example.invalid/issue/live"}]
+    },
+    {
+      "id": "project-atlas",
+      "name": "Project Atlas",
+      "milestone": "M-Example",
+      "summary": "Synthetic caching and workflow modernization.",
+      "priority": "P1",
+      "decision_needed": "Resolve the imaginary metadata-policy conflict.",
+      "work_items": [
+        {
+          "id":"foundation","title":"Merged source foundation","status":"complete","stage":"source","evidence_level":"merged","source_url":"https://example.invalid/pr/foundation","observed_at":"2026-11-11T09:20:00-08:00","evidence":"Source artifact is synthetically merged.","next_step":"Validate it in the target runtime."
+        },
+        {
+          "id":"cache","title":"Trusted cache staging","status":"blocked","stage":"source","evidence_level":"source_only","source_url":"https://example.invalid/pr/cache","observed_at":"2026-11-11T09:45:00-08:00","evidence":"A mock review requested changes.","next_step":"Repair the issue lifecycle metadata.","blocker":"Synthetic validator conflict"
+        }
+      ]
+    }
+  ],
+  "highlights": [
+    {"title":"Illustrative foundation","detail":"One fictional source foundation is recorded as merged.","source_url":"https://example.invalid/pr/foundation"}
+  ],
+  "decisions": [
+    {"question":"What should advance first?","recommended_action":"Complete isolated verification before claiming deployment.","owner":"Example lead","source_url":"https://example.invalid/issue/live"}
+  ]
+}
