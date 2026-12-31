@@ -289,7 +289,7 @@ def check_svg(path: Path) -> None:
         len(labels) == 2 and len(set(labels)) == 2,
         "SVG title and description references required",
     )
-    for ident, tag in zip(labels, ("title", "desc")):
+    for ident, tag in zip(labels, ("title", "desc"), strict=True):
         node = ids.get(ident)
         require(
             node is not None

@@ -503,7 +503,7 @@ class SkillContractTests(unittest.TestCase):
                 points = []
                 for kind, body in re.findall(r"([MC])([^MC]+)", geometry):
                     values = [float(n) for n in re.findall(r"-?\d+(?:\.\d+)?", body)]
-                    current = list(zip(values[::2], values[1::2]))
+                    current = list(zip(values[::2], values[1::2], strict=True))
                     if kind == "C":
                         span = [points[-1], *current]
                         self.assertTrue(
