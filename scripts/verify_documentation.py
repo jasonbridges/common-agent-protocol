@@ -69,8 +69,10 @@ SVG_ELEMENTS = {
     "rect": {"x", "y", "width", "height", "rx", "ry"},
     "line": {"x1", "y1", "x2", "y2"},
 }
-FENCE = re.compile(r"^(?:\s*>)*\s*(" + chr(96) + r"{3,}|~{3,})(.*)$")
-LIST_MARKERS = re.compile(r"^(?:\s*>)*(?:\s*(?:[-*+]|\d{1,9}[.)])\s+)+")
+FENCE = re.compile(r" {0,3}(" + chr(96) + r"{3,}|~{3,})(.*)$")
+QUOTE = re.compile(r" {0,3}> ?")
+LIST_ITEM = re.compile(r"( {0,3}(?:[-*+]|(\d{1,9})[.)]))( +|$)")
+RULE = re.compile(r" {0,3}([-*_])(?: *\1){2,} *$")
 # An escaped character, or a backtick run with its matching closing run if there is one.
 CODE_SPAN = re.compile(
     rf"\\.|({chr(96)}+)(?!{chr(96)})(?:.+?(?<!{chr(96)})\1(?!{chr(96)}))?", re.DOTALL
@@ -297,11 +299,88 @@ def check_svg(path: Path) -> None:
         )
 
 
-def fence_open(line: str) -> re.Match | None:
-    """Match an opening fence; a one-line backtick span is not a fence."""
-    # A fence can start on the line of its list marker.
-    m = FENCE.match(LIST_MARKERS.sub("", line))
-    return None if m and m[1][0] == chr(96) and chr(96) in m[2] else m
+class CodeBlocks:
+    """Follow quotes, list items and fenced code line by line, as CommonMark does.
+
+    A fenced block ends at its closing fence, or together with the quote or list
+    item that holds it.
+    """
+
+    def __init__(self) -> None:
+        # A quote is 0. A list item is the number of columns that indent its content.
+        self.containers: list[int] = []
+        self.marker = ""
+        self.paragraph = False
+        self.indented = False  # The last line was indented code.
+        self.rest = ""  # The last line without its quote and list markers.
+
+    def code(self, line: str) -> bool:
+        """Report whether this line is a fence or lies between two fences."""
+        rest = line.expandtabs(4)
+        matched = 0
+        for width in self.containers:
+            if width == 0:
+                quote = QUOTE.match(rest)
+                if not quote:
+                    break
+                rest = rest[quote.end() :]
+            elif not rest.strip():
+                rest = ""
+            elif rest[:width].strip():
+                break
+            else:
+                rest = rest[width:]
+            matched += 1
+        self.rest = rest
+        if self.marker:
+            if matched == len(self.containers):
+                closing = FENCE.match(rest)
+                if (
+                    closing
+                    and closing[1][0] == self.marker[0]
+                    and len(closing[1]) >= len(self.marker)
+                    and not closing[2].strip()
+                ):
+                    self.marker = ""
+                return True
+            self.marker = ""  # The quote or list item ended, and the block with it.
+        return self._open(rest, matched)
+
+    def _open(self, rest: str, matched: int) -> bool:
+        opened = []
+        paragraph = self.paragraph
+        while True:
+            item = None if RULE.match(rest) else LIST_ITEM.match(rest)
+            if quote := QUOTE.match(rest):
+                opened.append(0)
+                rest = rest[quote.end() :]
+            elif item and not (
+                # Text goes on if the item is empty or does not start at one.
+                paragraph
+                and matched == len(self.containers)
+                and (item.end() == len(rest) or item[2] not in (None, "1"))
+            ):
+                spaces = len(item[3]) if item.end() < len(rest) else 1
+                width = len(item[1]) + (spaces if 1 <= spaces <= 4 else 1)
+                opened.append(width)
+                rest = rest[width:]
+            else:
+                break
+            paragraph = False
+        self.rest = rest
+        fence = FENCE.match(rest)
+        # A one-line backtick span is not a fence.
+        if fence and fence[1][0] == chr(96) and chr(96) in fence[2]:
+            fence = None
+        block = bool(fence or HEADING.match(rest) or RULE.match(rest))
+        if opened or block or not rest.strip() or not self.paragraph:
+            # Otherwise the line continues a paragraph, also without its markers.
+            self.containers = self.containers[:matched] + opened
+        if fence:
+            self.marker = fence[1]
+        self.indented = rest.startswith("    ") and not (self.paragraph and not opened)
+        self.paragraph = bool(rest.strip()) and not block and not self.indented
+        return bool(fence)
 
 
 def text_lines(text: str) -> list[str]:
@@ -323,7 +402,7 @@ def without_code_spans(text: str) -> str:
 
     result = []
     block = []
-    marker = None
+    blocks = CodeBlocks()
 
     def flush() -> None:
         if block:
@@ -331,19 +410,9 @@ def without_code_spans(text: str) -> str:
             block.clear()
 
     for line in text.split("\n"):
-        fence = FENCE.match(line) if marker else fence_open(line)
-        if marker or fence:
+        if blocks.code(line) or blocks.indented:
             flush()
             result.append(line)
-            if not marker:
-                marker = fence[1]
-            elif (
-                fence
-                and fence[1][0] == marker[0]
-                and len(fence[1]) >= len(marker)
-                and not fence[2].strip()
-            ):
-                marker = None
             continue
         if not line.strip() or BLOCK_START.match(line):
             flush()
@@ -376,25 +445,12 @@ def without_comments(text: str) -> str:
     An unclosed comment at the start of a line hides the rest of the document, as
     it does on GitHub. Elsewhere it is text unless it closes in its paragraph.
     """
-    marker = None
+    blocks = CodeBlocks()
     commented = False
     result = []
     lines = text_lines(text)
     for number, line in enumerate(lines):
-        if marker:
-            m = FENCE.match(line)
-            if (
-                m
-                and m[1][0] == marker[0]
-                and len(m[1]) >= len(marker)
-                and not m[2].strip()
-            ):
-                marker = None
-            result.append(line)
-            continue
-        opening = None if commented else fence_open(line)
-        if opening:
-            marker = opening[1]
+        if not commented and blocks.code(line):
             result.append(line)
             continue
         kept = []
@@ -459,27 +515,14 @@ def inline_links(text: str) -> list[str]:
 
 def visible_markdown(text: str, *, strip_inline_code: bool = True) -> str:
     """Remove fenced and inline code, not ordinary headings or prose."""
-    marker = None
-    result = []
+    blocks = CodeBlocks()
     text = without_comments(text)
+    # Find the code blocks first. Without its inline code a line can look different.
+    lines = text.split("\n")
+    hidden = [blocks.code(line) for line in lines]
     if strip_inline_code:
-        text = without_code_spans(text)
-    for line in text_lines(text):
-        m = FENCE.match(line) if marker else fence_open(line)
-        if marker:
-            if (
-                m
-                and m[1][0] == marker[0]
-                and len(m[1]) >= len(marker)
-                and not m[2].strip()
-            ):
-                marker = None
-            result.append("")
-        elif m:
-            marker = m[1]
-            result.append("")
-        else:
-            result.append(line)
+        lines = without_code_spans(text).split("\n")
+    result = ["" if code else line for line, code in zip(lines, hidden, strict=True)]
     return "\n".join(result)
 
 
@@ -491,7 +534,7 @@ def heading_code(match: re.Match) -> str:
 def markdown_anchors(raw: str) -> set[str]:
     # Unlike link scanning, keep heading text inside inline code; remove only
     # the delimiter characters before generating a GitHub-style slug.
-    marker = None
+    blocks = CodeBlocks()
     result = set()
     seen = {}
     raw = without_comments(raw)
@@ -500,21 +543,11 @@ def markdown_anchors(raw: str) -> set[str]:
     # A tag inside inline code is text. Headings keep their code text for the slug.
     outside_code = without_code_spans(raw).split("\n")
     for index, line in enumerate(lines):
-        m = FENCE.match(line) if marker else fence_open(line)
-        if marker:
-            if (
-                m
-                and m[1][0] == marker[0]
-                and len(m[1]) >= len(marker)
-                and not m[2].strip()
-            ):
-                marker = None
-            continue
-        if m:
-            marker = m[1]
+        if blocks.code(line):
             continue
         result.update(EXPLICIT_ANCHOR.findall(outside_code[index]))
-        heading = HEADING.match(line)
+        # GitHub also gives an anchor to a heading in a list item or quote.
+        heading = HEADING.match(blocks.rest)
         name = heading[1] if heading else ""
         if (
             not name

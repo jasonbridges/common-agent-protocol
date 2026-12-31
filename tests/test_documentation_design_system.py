@@ -303,6 +303,31 @@ class DocumentationTests(unittest.TestCase):
                 )
         self.assertEqual([], verify.markdown_targets("<!-- open\n\n[x](a.md)")[1])
 
+    def test_open_fence_ends_with_its_list_item_or_quote(self):
+        fence = "```"
+        for text in (
+            f"- {fence}\n  [in](in.md)\n",
+            f"- a\n  {fence}\n  [in](in.md)\n",
+            f"- a\n\n  {fence}\n  [in](in.md)\n\n  # Inside\n",
+            f"1. {fence}\n   [in](in.md)\n",
+            "- a\n  - b\n    ~~~\n    [in](in.md)\n",
+            f"> {fence}\n> [in](in.md)\n",
+            f"> - {fence}\n>   [in](in.md)\n",
+            f"- > {fence}\n  > [in](in.md)\n",
+            f"\t- {fence}\n\t  [in](in.md)\n".lstrip("\t").replace("\t", ""),
+        ):
+            for between in ("", "\n"):
+                with self.subTest(text=text, between=between):
+                    full = text + between + "# After\n\n[x](missing.md)\n"
+                    self.assertEqual({"after"}, verify.markdown_anchors(full))
+                    self.assertEqual(["missing.md"], verify.markdown_targets(full)[1])
+        # A new item ends the block as well. A fence outside any container stays open.
+        item = f"- {fence}\n  [in](in.md)\n- [out](out.md)\n"
+        self.assertEqual(["out.md"], verify.markdown_targets(item)[1])
+        self.assertEqual(set(), verify.markdown_anchors(f"{fence}\n\n# Inside\n"))
+        lists = f"- a\n\ntext\n\n  {fence}\n# Inside\n  {fence}\n# After\n"
+        self.assertEqual({"after"}, verify.markdown_anchors(lists))
+
     def test_heading_slugs_and_line_ends_match_github(self):
         for heading, slug in (
             ("`<Provider store>`", "provider-store"),

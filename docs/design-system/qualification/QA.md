@@ -69,13 +69,13 @@ On 2026-12-30 the Claude Code session that took over this pull request opened `e
 
 ## Publication boundary
 
-The current static checker has SHA-256 `127c36578265c04d5f4e00ac15d0e55ce23e7f81d52c3da657a7140d66bf37ca`. It ignores HTML comments outside code and anchors inside inline code, and it checks the outer target of linked images. The checker of source commit `5d6a770b4d4e733e30ee3b0b981c9aec1c8126ad` had SHA-256 `0976daca9a415ae26eb364705ccddedfe0ae75c4fceab6f2a2427d071a1013a7`. The earlier checker SHA-256 `9161a5c00f2cc8cfcd5665752f9b604190eb9f5653c7d562b7897914793b1174` identifies only the historical qualification and dated consumer receipt; it is not the current checker identity. The token file remains SHA-256 `e262908ccb40f8e7cf108a150670dd49405e800e3ebe2d75cd3f38b1c1ba298e`. The actual [Periscope consumer example](consumer-example.md) separately records main-tree provenance and preserved output comparisons. It does not turn these synthetic renderer fixtures into hardware evidence or adopt this unreviewed CAP candidate.
+The current static checker has SHA-256 `8b963604626c8d3a637222bb3c9d7044c14dfc12ad8dd02930576a7702cc677b`. It ignores HTML comments outside code and anchors inside inline code, and it checks the outer target of linked images. The checker of source commit `5d6a770b4d4e733e30ee3b0b981c9aec1c8126ad` had SHA-256 `0976daca9a415ae26eb364705ccddedfe0ae75c4fceab6f2a2427d071a1013a7`. The earlier checker SHA-256 `9161a5c00f2cc8cfcd5665752f9b604190eb9f5653c7d562b7897914793b1174` identifies only the historical qualification and dated consumer receipt; it is not the current checker identity. The token file remains SHA-256 `e262908ccb40f8e7cf108a150670dd49405e800e3ebe2d75cd3f38b1c1ba298e`. The actual [Periscope consumer example](consumer-example.md) separately records main-tree provenance and preserved output comparisons. It does not turn these synthetic renderer fixtures into hardware evidence or adopt this unreviewed CAP candidate.
 
 ## Regression and repository checks
 
 **Requalification on 2026-12-31.** The locked image was rebuilt from the committed [Containerfile](Containerfile), which now installs from a fixed Debian snapshot. `render.py --probe-runtime` returns exactly the runtime fingerprint of the [runtime lock](runtime-lock.json): executables, fonts, package inventory and npm lock are the same as before. Only the local image ID is new.
 
-- The complete suite ran in that image: **125 tests passed, none skipped**.
+- The complete suite ran in that image: **126 tests passed, none skipped**.
 - Ten independent replays gave the same bytes for all ten artifacts.
 - Nine artifacts are identical to the ones committed on 2026-12-14. `plate.stl` has the same 532 triangles in a new order.
 
