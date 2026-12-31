@@ -2264,6 +2264,10 @@ def _recheck_reserved_stage(
     return live
 
 
+class OwnerReviewMissing(BrokerError):
+    """GitHub answered, and neither a request nor a review by the owner is there."""
+
+
 def _owner_review_verified(gh: GH, number: int, head: str) -> bool:
     """Is the owner asked to review, or has the owner already reviewed this head?
 
@@ -2299,18 +2303,41 @@ def _request_owner_review(gh: GH, number: int, head: str) -> BrokerError | None:
 
 
 def _check_owner_review(gh: GH, number: int, head: str) -> BrokerError | None:
-    """Read only. A read that fails leaves the review unverified."""
-    cause = None
+    """Read only. Keep a failed read apart from a review that is known to be missing."""
     try:
         if _owner_review_verified(gh, number, head):
             return None
     except (BrokerError, OSError, ValueError) as exc:
-        cause = exc
-    error = BrokerError(
+        error = BrokerError(
+            f"PR #{number} is ready at {head}, but the review requests could not be read. "
+            "Verify the owner review request."
+        )
+        error.__cause__ = exc
+        return error
+    return OwnerReviewMissing(
         f"PR #{number} is ready at {head}. Verify the owner review request."
     )
-    error.__cause__ = cause
-    return error
+
+
+def _reserve_owner_review(
+    gh: GH, cmd: V2Command, plan: str, number: int, head: str
+) -> None:
+    """Consume the command before the request, so that no repeat can ask again."""
+    reservation = _record_stage(
+        gh,
+        cmd,
+        plan,
+        "review-uncertain",
+        f"PR #{number} is already ready at {head}. Asking for the owner review. "
+        "Until confirmed, inspect the reviewers and do not replay.",
+    )
+    issue = _check_stage_source(gh, cmd)
+    record = {**_stage_key(cmd), "plan": plan, "state": "review-uncertain"}
+    live = _stage_target(gh, cmd, branch_for_issue(cmd.source_issue))
+    if _stage_history(gh, cmd, issue) != [(reservation, record)] or live["draft"]:
+        raise BrokerError(
+            f"PR #{number} or its command changed. No review request was sent."
+        )
 
 
 def _record_ready_or_draft(
@@ -2345,7 +2372,8 @@ def mutate_pr_stage(gh: GH, cmd: V2Command, expected_plan: Any) -> str:
     number, head = pr["number"], cmd.payload["expected_head_sha"]
     if receipts:
         if (
-            receipts[0][1].get("state") in ("confirmed", "review-unconfirmed")
+            receipts[0][1].get("state")
+            in ("confirmed", "review-unconfirmed", "review-uncertain")
             and pr["draft"] is draft
         ):
             # A consumed command only reads. The receipt can be older than the request.
@@ -2373,7 +2401,9 @@ def mutate_pr_stage(gh: GH, cmd: V2Command, expected_plan: Any) -> str:
     if pr["draft"] is draft:
         result = f"PR #{number} already {stage} at {head}"
         error = None if draft else _check_owner_review(gh, number, head)
-        if error is not None:
+        # Ask only if the review is known to be missing. An unknown state gets no write.
+        if isinstance(error, OwnerReviewMissing):
+            _reserve_owner_review(gh, cmd, plan, number, head)
             error = _request_owner_review(gh, number, head)
         _record_ready_or_draft(gh, cmd, plan, result, error)
         return result

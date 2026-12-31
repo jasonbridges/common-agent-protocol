@@ -492,7 +492,11 @@ class TestStageCommands(unittest.TestCase):
             api.execute(api.prepare())
         api.review_error = None
         for expected in (
-            ["/pulls/99/requested_reviewers", "/issues/362/comments"],
+            [
+                "/issues/362/comments",
+                "/pulls/99/requested_reviewers",
+                "/issues/362/comments",
+            ],
             ["/issues/362/comments"],
         ):
             api.posts.clear()
@@ -519,6 +523,95 @@ class TestStageCommands(unittest.TestCase):
                 with self.assertRaisesRegex(broker.BrokerError, "Verify the owner"):
                     api.execute(saved)
                 self.assertEqual(api.posts, [])
+
+    def test_already_ready_request_is_reserved_before_the_write(self):
+        request = "/pulls/99/requested_reviewers"
+        for lost in ("reservation", "result", "source", "draft"):
+            api = StageAPI(draft=False)
+            api.reviewers.clear()
+            saved = api.prepare()
+            post = api.post
+            receipts = []
+
+            def losing(path, payload, api=api, post=post, lost=lost, receipts=receipts):
+                result = post(path, payload)
+                if path != "/issues/362/comments":
+                    return result
+                receipts.append(path)
+                if lost == "source":
+                    api.source["body"] += "\nEdited"
+                    api.comment["body"] += "x"
+                if lost == "draft":
+                    api.pr["draft"] = True
+                if len(receipts) == {"reservation": 1, "result": 2}.get(lost):
+                    raise broker.BrokerError("receipt response lost")
+                return result
+
+            with self.subTest(lost=lost):
+                with (
+                    patch.object(api, "post", losing),
+                    self.assertRaises(broker.BrokerError),
+                ):
+                    api.execute(saved)
+                paths = [path for path, _ in api.posts]
+                self.assertEqual(paths[0], "/issues/362/comments")
+                self.assertEqual(paths.count(request), 1 if lost == "result" else 0)
+                self.assertNotIn("SUCCESS", api.posts[0][1]["body"])
+
+                # A repeated delivery only reads.
+                api.posts.clear()
+                if lost == "result":
+                    self.assertIn("already ready", api.execute(saved))
+                else:
+                    with self.assertRaises(broker.BrokerError):
+                        api.execute(saved)
+                self.assertEqual(api.posts, [])
+
+    def test_repeat_after_a_result_that_was_never_stored(self):
+        for reviewers, message in (([OWNER], None), ([], "Verify the owner")):
+            api = StageAPI(draft=False)
+            api.reviewers.clear()
+            saved = api.prepare()
+            post = api.post
+
+            def stopped(path, payload, api=api, post=post):
+                if path == "/issues/362/comments" and api.posts:
+                    raise broker.BrokerError("stopped before the write")
+                return post(path, payload)
+
+            with (
+                patch.object(api, "post", stopped),
+                self.assertRaises(broker.BrokerError),
+            ):
+                api.execute(saved)
+            self.assertIn("Until confirmed", api.comments[-1]["body"])
+            api.reviewers[:] = reviewers
+            api.posts.clear()
+            with self.subTest(reviewers=reviewers):
+                if message is None:
+                    self.assertIn("already ready", api.execute(saved))
+                else:
+                    with self.assertRaisesRegex(broker.BrokerError, message):
+                        api.execute(saved)
+                self.assertEqual(api.posts, [])
+
+    def test_unknown_reviewer_state_sends_no_request(self):
+        api = StageAPI(draft=False)
+        api.reviewers.clear()
+        saved = api.prepare()
+        get = api.get
+
+        def failing(path):
+            if path.endswith("/requested_reviewers"):
+                raise broker.BrokerError("GitHub GET HTTP 502")
+            return get(path)
+
+        with patch.object(api, "get", failing):
+            for _ in range(2):
+                with self.assertRaisesRegex(broker.BrokerError, "could not be read"):
+                    api.execute(saved)
+        self.assertEqual([path for path, _ in api.posts], ["/issues/362/comments"])
+        self.assertIn("STAGE PARTIAL", api.posts[0][1]["body"])
 
     def test_lost_review_reply_counts_when_the_request_is_there(self):
         api = StageAPI()

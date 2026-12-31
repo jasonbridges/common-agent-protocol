@@ -211,9 +211,12 @@ A review that the owner already submitted on the same head also counts.
 | Ready, owner review verified | `BOT BROKER STAGE SUCCESS` | Succeeds |
 | Ready, owner review not verified | `BOT BROKER STAGE PARTIAL` | Fails and names the missing request |
 
-Repeating the consumed command writes nothing. It reads both results again and reports what it
-finds. A fresh `pr.mark_ready` on a PR that is already ready asks for a missing review once and does
-not change the stage. Moving back to draft leaves existing requests alone.
+Repeating a consumed command writes nothing. If its receipt records a result or a review request,
+and the PR still has the requested stage, the broker reads both results again and reports them.
+Otherwise it stops: inspect the PR and use a fresh owner comment. A fresh `pr.mark_ready` on a PR that is already ready does not change the stage. If GitHub
+answers that the owner review is missing, the broker first writes and verifies an uncertain receipt
+and then asks once. If the reviewers cannot be read, it asks for nothing and reports a partial
+result. Moving back to draft leaves existing requests alone.
 
 **Use a new owner comment for each decision.** The workflow serializes stage changes per issue.
 The broker reads up to three pages of 100 comments, starting with the last page. It needs the
