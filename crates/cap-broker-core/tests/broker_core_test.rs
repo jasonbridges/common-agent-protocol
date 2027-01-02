@@ -350,3 +350,65 @@ None.
     );
     assert!(decode_record(&format!("{prefix}abc"), prefix, suffix).is_err());
 }
+
+#[test]
+fn stage_identity_plan_and_receipt_roundtrip() {
+    use cap_broker_core::{
+        branch_for_issue, decode_stage_receipt, encode_stage_receipt, managed_branch_issue,
+        stage_count, stage_identity, stage_plan_sha256,
+    };
+    assert_eq!(branch_for_issue(42), "work/issue-42");
+    assert_eq!(managed_branch_issue("work/issue-42"), Some(42));
+    assert_eq!(managed_branch_issue("work/issue-042"), None);
+    assert_eq!(managed_branch_issue("feature/foo"), None);
+
+    let ready = json!({
+        "version": 2,
+        "operation": "pr.mark_ready",
+        "issue": 42,
+        "pr_number": 99,
+        "expected_head_sha": HEAD_SHA,
+    });
+    let Command::V2(cmd) =
+        parse_command_body(&wrap_hidden(&ready), 42, 777, Some(377)).expect("v2 ready")
+    else {
+        panic!("expected v2");
+    };
+
+    let pr = json!({
+        "node_id": "PR_node",
+        "number": 99,
+        "draft": true,
+        "title": "Demo PR",
+        "body": "Body",
+        "changed_files": 3,
+        "commits": 1,
+        "milestone": {"number": 1},
+        "head": {"repo": {"full_name": "org/repo"}, "ref": "work/issue-42", "sha": HEAD_SHA},
+        "base": {"repo": {"full_name": "org/repo"}, "ref": "main", "sha": HEAD_SHA},
+    });
+    let issue = json!({"body": "Issue body", "milestone": {"number": 1}});
+    assert_eq!(stage_count(&pr).expect("count"), 3);
+    let id = stage_identity(&pr).expect("identity");
+    assert_eq!(id[0], "org/repo");
+    assert_eq!(id[1], "work/issue-42");
+
+    let plan_a = stage_plan_sha256(&cmd, &issue, &pr, None).expect("plan draft");
+    let plan_b = stage_plan_sha256(&cmd, &issue, &pr, Some(&["src/lib.rs".to_string()]))
+        .expect("plan promo");
+    assert_ne!(plan_a, plan_b);
+    assert_eq!(plan_a.len(), 64);
+
+    let encoded = encode_stage_receipt(&cmd, &plan_b, "reserved", "Stage reserved").expect("enc");
+    let decoded = decode_stage_receipt(&encoded)
+        .expect("dec")
+        .expect("present");
+    assert_eq!(
+        decoded.get("plan").and_then(Value::as_str),
+        Some(plan_b.as_str())
+    );
+    assert_eq!(
+        decoded.get("state").and_then(Value::as_str),
+        Some("reserved")
+    );
+}

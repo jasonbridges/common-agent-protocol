@@ -14,6 +14,7 @@ pub mod envelope;
 pub mod error;
 pub mod schema;
 pub mod scope;
+pub mod stage;
 
 pub use envelope::{
     HIDDEN_PREFIX, HIDDEN_SUFFIX, MAX_COMMENT_BYTES, MAX_DECODED_ENVELOPE_BYTES, PREFIX,
@@ -28,4 +29,9 @@ pub use schema::{
 pub use scope::{
     REQUIRED_ISSUE_SECTIONS, REQUIRED_PR_SECTIONS, decode_record, encode_record, matches_scope,
     parse_exceptions, parse_scope, validate_issue_body, validate_pr, validate_pr_body,
+};
+pub use stage::{
+    PROVENANCE_SUFFIX, STAGE_RECEIPT_PREFIX, branch_for_issue, decode_stage_receipt,
+    encode_stage_receipt, managed_branch_issue, stage_count, stage_identity, stage_key,
+    stage_plan_sha256,
 };
