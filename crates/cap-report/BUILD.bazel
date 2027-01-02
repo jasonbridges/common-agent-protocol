@@ -1,0 +1,70 @@
+load(
+    "@rules_rust//rust:defs.bzl",
+    "rust_binary",
+    "rust_clippy_test",
+    "rust_library",
+    "rust_test",
+    "rustfmt_test",
+)
+
+package(default_visibility = ["//visibility:public"])
+
+_DEPS = [
+    "@cap_crates//:serde_json",
+    "@cap_crates//:thiserror",
+    "@cap_crates//:time",
+]
+
+rust_library(
+    name = "cap_report",
+    srcs = [
+        "src/lib.rs",
+        "src/render.rs",
+        "src/validate.rs",
+    ],
+    crate_name = "cap_report",
+    edition = "2024",
+    rustc_flags = [
+        "-Dwarnings",
+        "-Funsafe_code",
+    ],
+    deps = _DEPS,
+)
+
+rust_binary(
+    name = "cap-report",
+    srcs = ["src/main.rs"],
+    edition = "2024",
+    rustc_flags = [
+        "-Dwarnings",
+        "-Funsafe_code",
+    ],
+    deps = _DEPS + [":cap_report"],
+)
+
+rust_test(
+    name = "report_test",
+    size = "small",
+    srcs = ["tests/report_test.rs"],
+    crate_root = "tests/report_test.rs",
+    edition = "2024",
+    deps = _DEPS + [":cap_report"],
+)
+
+_ALL_TARGETS = [
+    ":cap_report",
+    ":cap-report",
+    ":report_test",
+]
+
+rust_clippy_test(
+    name = "cap_report_clippy_test",
+    size = "small",
+    targets = _ALL_TARGETS,
+)
+
+rustfmt_test(
+    name = "cap_report_rustfmt_test",
+    size = "small",
+    targets = _ALL_TARGETS,
+)

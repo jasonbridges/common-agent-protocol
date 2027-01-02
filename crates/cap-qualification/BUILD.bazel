@@ -1,0 +1,79 @@
+load(
+    "@rules_rust//rust:defs.bzl",
+    "rust_binary",
+    "rust_clippy_test",
+    "rust_library",
+    "rust_test",
+    "rustfmt_test",
+)
+
+package(default_visibility = ["//visibility:public"])
+
+_DEPS = [
+    "@cap_crates//:hex",
+    "@cap_crates//:serde",
+    "@cap_crates//:serde_json",
+    "@cap_crates//:sha2",
+    "@cap_crates//:thiserror",
+]
+
+rust_library(
+    name = "cap_qualification",
+    srcs = [
+        "src/cad.rs",
+        "src/lib.rs",
+        "src/mesh.rs",
+        "src/runtime.rs",
+    ],
+    crate_name = "cap_qualification",
+    edition = "2024",
+    rustc_flags = [
+        "-Dwarnings",
+        "-Funsafe_code",
+    ],
+    deps = _DEPS,
+)
+
+rust_binary(
+    name = "cap-qualification",
+    srcs = ["src/main.rs"],
+    edition = "2024",
+    rustc_flags = [
+        "-Dwarnings",
+        "-Funsafe_code",
+    ],
+    deps = _DEPS + [":cap_qualification"],
+)
+
+rust_test(
+    name = "qualification_test",
+    size = "small",
+    srcs = ["tests/qualification_test.rs"],
+    crate_root = "tests/qualification_test.rs",
+    data = [
+        "//:docs/design-system/qualification/exports/plate.stl",
+        "//:docs/design-system/qualification/exports/plate.svg",
+        "//:docs/design-system/qualification/fixtures/plate.json",
+        "//:docs/design-system/tokens.json",
+    ],
+    edition = "2024",
+    deps = _DEPS + [":cap_qualification"],
+)
+
+_ALL_TARGETS = [
+    ":cap_qualification",
+    ":cap-qualification",
+    ":qualification_test",
+]
+
+rust_clippy_test(
+    name = "cap_qualification_clippy_test",
+    size = "small",
+    targets = _ALL_TARGETS,
+)
+
+rustfmt_test(
+    name = "cap_qualification_rustfmt_test",
+    size = "small",
+    targets = _ALL_TARGETS,
+)

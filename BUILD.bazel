@@ -1,0 +1,13 @@
+package(default_visibility = ["//visibility:private"])
+
+exports_files(
+    [
+        "clippy.toml",
+        "docs/design-system/qualification/exports/plate.stl",
+        "docs/design-system/qualification/exports/plate.svg",
+        "docs/design-system/qualification/fixtures/plate.json",
+        "docs/design-system/tokens.json",
+        "rustfmt.toml",
+    ],
+    visibility = ["//visibility:public"],
+)

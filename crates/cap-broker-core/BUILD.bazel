@@ -1,0 +1,61 @@
+load("@rules_rust//rust:defs.bzl", "rust_clippy_test", "rust_library", "rust_test", "rustfmt_test")
+
+package(default_visibility = ["//visibility:public"])
+
+_DEPS = [
+    "@cap_crates//:base64",
+    "@cap_crates//:hex",
+    "@cap_crates//:miniz_oxide",
+    "@cap_crates//:serde",
+    "@cap_crates//:serde_json",
+    "@cap_crates//:sha1",
+    "@cap_crates//:sha2",
+    "@cap_crates//:thiserror",
+    "@cap_crates//:time",
+]
+
+rust_library(
+    name = "cap_broker_core",
+    srcs = [
+        "src/envelope.rs",
+        "src/error.rs",
+        "src/evidence.rs",
+        "src/lib.rs",
+        "src/schema.rs",
+        "src/scope.rs",
+        "src/stage.rs",
+    ],
+    crate_name = "cap_broker_core",
+    edition = "2024",
+    rustc_flags = [
+        "-Dwarnings",
+        "-Funsafe_code",
+    ],
+    deps = _DEPS,
+)
+
+rust_test(
+    name = "broker_core_test",
+    size = "small",
+    srcs = ["tests/broker_core_test.rs"],
+    crate_root = "tests/broker_core_test.rs",
+    edition = "2024",
+    deps = _DEPS + [":cap_broker_core"],
+)
+
+_ALL_TARGETS = [
+    ":cap_broker_core",
+    ":broker_core_test",
+]
+
+rust_clippy_test(
+    name = "cap_broker_core_clippy_test",
+    size = "small",
+    targets = _ALL_TARGETS,
+)
+
+rustfmt_test(
+    name = "cap_broker_core_rustfmt_test",
+    size = "small",
+    targets = _ALL_TARGETS,
+)

@@ -1,0 +1,74 @@
+load(
+    "@rules_rust//rust:defs.bzl",
+    "rust_binary",
+    "rust_clippy_test",
+    "rust_library",
+    "rust_test",
+    "rustfmt_test",
+)
+
+package(default_visibility = ["//visibility:public"])
+
+_DEPS = [
+    "@cap_crates//:hex",
+    "@cap_crates//:serde_json",
+    "@cap_crates//:sha2",
+    "@cap_crates//:thiserror",
+    "@cap_crates//:time",
+]
+
+rust_library(
+    name = "cap_verify_docs",
+    srcs = [
+        "src/lib.rs",
+        "src/manifest.rs",
+        "src/markdown.rs",
+        "src/svg.rs",
+        "src/tokens.rs",
+    ],
+    crate_name = "cap_verify_docs",
+    edition = "2024",
+    rustc_flags = [
+        "-Dwarnings",
+        "-Funsafe_code",
+    ],
+    deps = _DEPS,
+)
+
+rust_binary(
+    name = "cap-verify-docs",
+    srcs = ["src/main.rs"],
+    edition = "2024",
+    rustc_flags = [
+        "-Dwarnings",
+        "-Funsafe_code",
+    ],
+    deps = _DEPS + [":cap_verify_docs"],
+)
+
+rust_test(
+    name = "verify_docs_test",
+    size = "small",
+    srcs = ["tests/verify_docs_test.rs"],
+    crate_root = "tests/verify_docs_test.rs",
+    edition = "2024",
+    deps = _DEPS + [":cap_verify_docs"],
+)
+
+_ALL_TARGETS = [
+    ":cap_verify_docs",
+    ":cap-verify-docs",
+    ":verify_docs_test",
+]
+
+rust_clippy_test(
+    name = "cap_verify_docs_clippy_test",
+    size = "small",
+    targets = _ALL_TARGETS,
+)
+
+rustfmt_test(
+    name = "cap_verify_docs_rustfmt_test",
+    size = "small",
+    targets = _ALL_TARGETS,
+)
