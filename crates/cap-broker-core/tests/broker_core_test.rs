@@ -225,3 +225,128 @@ fn v2_planning_and_stage_and_work_commands() {
     });
     assert!(parse_command_body(&wrap_hidden(&bad_update), 377, 14, Some(377)).is_err());
 }
+
+#[test]
+fn scope_parsing_matching_and_exceptions() {
+    use cap_broker_core::{matches_scope, parse_exceptions, parse_scope};
+    let body = r#"
+## Summary
+Demo
+
+## Scope ownership
+### Exclusive
+- `crates/cap-broker-core/**`
+- `scripts/agent-command-broker.py`
+
+### Shared
+- `docs/design-system/`
+- `tests/*.py`
+
+## Validation
+Run bazel test
+
+Coordination-Exception: Coordinated with #42 and #99
+"#;
+    let (exclusive, shared) = parse_scope(body);
+    assert!(exclusive.contains("crates/cap-broker-core/**"));
+    assert!(exclusive.contains("scripts/agent-command-broker.py"));
+    assert!(shared.contains("docs/design-system/"));
+    assert!(shared.contains("tests/*.py"));
+
+    assert!(matches_scope(
+        "crates/cap-broker-core/src/scope.rs",
+        &exclusive
+    ));
+    assert!(!matches_scope("crates/other/src/lib.rs", &exclusive));
+    assert!(matches_scope("docs/design-system/tokens.json", &shared));
+    assert!(matches_scope("tests/test_broker.py", &shared));
+    assert!(!matches_scope("src/app.py", &shared));
+
+    let excs = parse_exceptions(body);
+    assert!(excs.contains(&42));
+    assert!(excs.contains(&99));
+    assert_eq!(excs.len(), 2);
+}
+
+#[test]
+fn pr_and_issue_validation_and_record_roundtrip() {
+    use cap_broker_core::{
+        decode_record, encode_record, validate_issue_body, validate_pr, validate_pr_body,
+    };
+    let pr_body = r#"
+## Issue
+Closes #42
+
+## Claim
+Branch: work/issue-42
+
+## Changed paths
+- `docs/greeting.txt`
+
+## Tests
+bazel test //...
+
+## Rollback
+git revert HEAD
+
+## SSO impact
+None
+
+## Coordination
+None
+"#;
+    assert!(validate_pr_body(42, "work/issue-42", pr_body).is_ok());
+    assert!(validate_pr_body(42, "work/issue-43", pr_body).is_err());
+    assert!(validate_pr_body(99, "work/issue-42", pr_body).is_err());
+    assert!(validate_pr_body(42, "work/issue-42", "## Issue\nCloses #42\n").is_err());
+
+    let Command::V1(req) =
+        parse_command_body(&wrap_hidden(&v1_payload()), 42, 100, Some(377)).expect("v1")
+    else {
+        panic!("expected v1");
+    };
+    assert!(validate_pr(&req).is_err());
+
+    let issue_body = r#"
+## Summary
+Port broker scope parser.
+
+## Acceptance criteria
+Tests pass.
+
+## Scope ownership
+Exclusive: `crates/cap-broker-core/src/scope.rs`
+
+## Validation
+bazel test //...
+
+## Rollback
+Revert commit.
+
+## SSO impact
+None.
+
+## Coordination
+None.
+"#;
+    assert!(validate_issue_body(issue_body).is_ok());
+    assert!(validate_issue_body("## Summary\nNo scope\n").is_err());
+
+    let mut payload = serde_json::Map::new();
+    payload.insert("issue".to_string(), json!(42));
+    payload.insert("version".to_string(), json!(1));
+    let prefix = "<!-- agent-claim-provenance:v1:";
+    let suffix = " -->";
+    let encoded = encode_record(prefix, suffix, &payload).expect("encode");
+    let wrapped = format!("Header\n{encoded}\nFooter");
+    let decoded = decode_record(&wrapped, prefix, suffix)
+        .expect("decode")
+        .expect("present");
+    assert_eq!(decoded, payload);
+    assert!(
+        decode_record("no record here", prefix, suffix)
+            .expect("none")
+            .is_none()
+    );
+    assert!(decode_record(&format!("{prefix}abc"), prefix, suffix).is_err());
+}

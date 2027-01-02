@@ -13,6 +13,7 @@
 pub mod envelope;
 pub mod error;
 pub mod schema;
+pub mod scope;
 
 pub use envelope::{
     HIDDEN_PREFIX, HIDDEN_SUFFIX, MAX_COMMENT_BYTES, MAX_DECODED_ENVELOPE_BYTES, PREFIX,
@@ -23,4 +24,8 @@ pub use schema::{
     Command, DEFAULT_PLANNING_ISSUE, FileEntry, MAX_BLOB_BYTES, MAX_BODY_BYTES, MAX_FILES,
     MAX_TOTAL_INLINE_BYTES, Request, V2Command, V2Operation, git_blob_sha, parse_command_body,
     request_sha256, sha256_hex, validate_path,
+};
+pub use scope::{
+    REQUIRED_ISSUE_SECTIONS, REQUIRED_PR_SECTIONS, decode_record, encode_record, matches_scope,
+    parse_exceptions, parse_scope, validate_issue_body, validate_pr, validate_pr_body,
 };

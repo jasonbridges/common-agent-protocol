@@ -21,6 +21,7 @@ rust_library(
         "src/error.rs",
         "src/lib.rs",
         "src/schema.rs",
+        "src/scope.rs",
     ],
     crate_name = "cap_broker_core",
     edition = "2024",
