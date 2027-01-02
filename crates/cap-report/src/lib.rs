@@ -17,5 +17,5 @@ pub mod validate;
 pub use render::{ORDER, ReportTheme, chart_svg, differences, escape_html, render_html};
 pub use validate::{
     CHART_LABEL_COLUMNS, LEVELS, MAX_STRING, STAGES, STATUSES, SnapshotError, chart_label_lines,
-    counts, is_valid_slug, validate_snapshot,
+    counts, is_valid_slug, validate_snapshot, validate_snapshot_str,
 };

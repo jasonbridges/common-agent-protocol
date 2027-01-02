@@ -173,22 +173,640 @@ fn check_url(value: Option<&Value>, path: &str, errors: &mut Vec<String>, fixtur
     }
 }
 
-fn check_percentage_consistency(num: f64, den: f64, val: f64, val_str: &str) -> bool {
-    let frac_digits = match val_str.split_once('.') {
-        Some((_, frac)) => frac.len(),
-        None => 0,
-    };
-    if frac_digits > 6 {
-        return false;
+#[derive(Debug, Default, Clone, Copy)]
+struct RawMetricTokens<'a> {
+    value: Option<&'a str>,
+    numerator: Option<&'a str>,
+    denominator: Option<&'a str>,
+}
+
+struct JsonScanner<'a> {
+    bytes: &'a [u8],
+    src: &'a str,
+    pos: usize,
+}
+
+impl<'a> JsonScanner<'a> {
+    fn new(src: &'a str) -> Self {
+        Self {
+            bytes: src.as_bytes(),
+            src,
+            pos: 0,
+        }
     }
-    let scale = 10_f64.powi(i32::try_from(frac_digits).unwrap_or(0));
-    let expected = ((num * 100.0 / den) * scale + 0.5).floor() / scale;
-    let rounded_val = (val * scale + 0.5).floor() / scale;
-    (expected - rounded_val).abs() < 1e-9
+
+    fn skip_ws(&mut self) {
+        while let Some(&b) = self.bytes.get(self.pos) {
+            if matches!(b, b' ' | b'\t' | b'\r' | b'\n') {
+                self.pos += 1;
+            } else {
+                break;
+            }
+        }
+    }
+
+    fn peek(&self) -> Option<u8> {
+        self.bytes.get(self.pos).copied()
+    }
+
+    fn consume_byte(&mut self, expected: u8) -> bool {
+        if self.peek() == Some(expected) {
+            self.pos += 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn read_string_slice(&mut self) -> Option<&'a str> {
+        let start = self.pos;
+        if !self.consume_byte(b'"') {
+            return None;
+        }
+        while let Some(&b) = self.bytes.get(self.pos) {
+            self.pos += 1;
+            match b {
+                b'\\' => {
+                    if self.pos < self.bytes.len() {
+                        self.pos += 1;
+                    } else {
+                        return None;
+                    }
+                }
+                b'"' => return self.src.get(start..self.pos),
+                _ => {}
+            }
+        }
+        None
+    }
+
+    fn read_key(&mut self) -> Option<String> {
+        let raw = self.read_string_slice()?;
+        let inner = raw.get(1..raw.len().saturating_sub(1))?;
+        if !inner.contains('\\') {
+            Some(inner.to_string())
+        } else {
+            serde_json::from_str::<String>(raw).ok()
+        }
+    }
+
+    fn read_number_token(&mut self) -> Option<&'a str> {
+        let start = self.pos;
+        while let Some(&b) = self.bytes.get(self.pos) {
+            if b.is_ascii_digit() || matches!(b, b'-' | b'+' | b'.' | b'e' | b'E') {
+                self.pos += 1;
+            } else {
+                break;
+            }
+        }
+        if self.pos > start {
+            self.src.get(start..self.pos)
+        } else {
+            None
+        }
+    }
+
+    fn skip_value(&mut self) -> Option<()> {
+        self.skip_ws();
+        let mut depth = 0usize;
+        loop {
+            self.skip_ws();
+            let b = self.peek()?;
+            match b {
+                b'{' | b'[' => {
+                    depth = depth.checked_add(1)?;
+                    self.pos += 1;
+                }
+                b'}' | b']' => {
+                    if depth == 0 {
+                        return Some(());
+                    }
+                    depth -= 1;
+                    self.pos += 1;
+                }
+                b'"' => {
+                    self.read_string_slice()?;
+                }
+                b':' | b',' => {
+                    self.pos += 1;
+                }
+                _ => {
+                    while let Some(&c) = self.bytes.get(self.pos) {
+                        if matches!(c, b' ' | b'\t' | b'\r' | b'\n' | b',' | b'}' | b']' | b':') {
+                            break;
+                        }
+                        self.pos += 1;
+                    }
+                }
+            }
+            if depth == 0 {
+                return Some(());
+            }
+        }
+    }
+
+    fn extract_metrics(&mut self) -> BTreeMap<(usize, usize), RawMetricTokens<'a>> {
+        let mut out = BTreeMap::new();
+        self.skip_ws();
+        if !self.consume_byte(b'{') {
+            return out;
+        }
+        loop {
+            self.skip_ws();
+            if self.consume_byte(b'}') {
+                break;
+            }
+            let Some(key) = self.read_key() else {
+                break;
+            };
+            self.skip_ws();
+            if !self.consume_byte(b':') {
+                break;
+            }
+            if key == "projects" {
+                out.clear();
+                self.parse_projects(&mut out);
+            } else if self.skip_value().is_none() {
+                break;
+            }
+            self.skip_ws();
+            if !self.consume_byte(b',') {
+                let _ = self.consume_byte(b'}');
+                break;
+            }
+        }
+        out
+    }
+
+    fn parse_projects(&mut self, out: &mut BTreeMap<(usize, usize), RawMetricTokens<'a>>) {
+        self.skip_ws();
+        if !self.consume_byte(b'[') {
+            let _ = self.skip_value();
+            return;
+        }
+        let mut pi = 0usize;
+        loop {
+            self.skip_ws();
+            if self.consume_byte(b']') {
+                break;
+            }
+            self.parse_project(pi, out);
+            pi += 1;
+            self.skip_ws();
+            if !self.consume_byte(b',') {
+                let _ = self.consume_byte(b']');
+                break;
+            }
+        }
+    }
+
+    fn parse_project(
+        &mut self,
+        pi: usize,
+        out: &mut BTreeMap<(usize, usize), RawMetricTokens<'a>>,
+    ) {
+        self.skip_ws();
+        if !self.consume_byte(b'{') {
+            let _ = self.skip_value();
+            return;
+        }
+        loop {
+            self.skip_ws();
+            if self.consume_byte(b'}') {
+                break;
+            }
+            let Some(key) = self.read_key() else {
+                break;
+            };
+            self.skip_ws();
+            if !self.consume_byte(b':') {
+                break;
+            }
+            if key == "metrics" {
+                out.retain(|&(p, _), _| p != pi);
+                self.parse_metrics(pi, out);
+            } else if self.skip_value().is_none() {
+                break;
+            }
+            self.skip_ws();
+            if !self.consume_byte(b',') {
+                let _ = self.consume_byte(b'}');
+                break;
+            }
+        }
+    }
+
+    fn parse_metrics(
+        &mut self,
+        pi: usize,
+        out: &mut BTreeMap<(usize, usize), RawMetricTokens<'a>>,
+    ) {
+        self.skip_ws();
+        if !self.consume_byte(b'[') {
+            let _ = self.skip_value();
+            return;
+        }
+        let mut mi = 0usize;
+        loop {
+            self.skip_ws();
+            if self.consume_byte(b']') {
+                break;
+            }
+            self.parse_metric(pi, mi, out);
+            mi += 1;
+            self.skip_ws();
+            if !self.consume_byte(b',') {
+                let _ = self.consume_byte(b']');
+                break;
+            }
+        }
+    }
+
+    fn parse_metric(
+        &mut self,
+        pi: usize,
+        mi: usize,
+        out: &mut BTreeMap<(usize, usize), RawMetricTokens<'a>>,
+    ) {
+        self.skip_ws();
+        if !self.consume_byte(b'{') {
+            let _ = self.skip_value();
+            return;
+        }
+        let mut tokens = RawMetricTokens::default();
+        let mut any = false;
+        loop {
+            self.skip_ws();
+            if self.consume_byte(b'}') {
+                break;
+            }
+            let Some(key) = self.read_key() else {
+                break;
+            };
+            self.skip_ws();
+            if !self.consume_byte(b':') {
+                break;
+            }
+            self.skip_ws();
+            match key.as_str() {
+                "value" => {
+                    if self.peek().is_some_and(|b| b == b'-' || b.is_ascii_digit()) {
+                        tokens.value = self.read_number_token();
+                        any = true;
+                    } else {
+                        tokens.value = None;
+                        if self.skip_value().is_none() {
+                            break;
+                        }
+                    }
+                }
+                "numerator" => {
+                    if self.peek().is_some_and(|b| b == b'-' || b.is_ascii_digit()) {
+                        tokens.numerator = self.read_number_token();
+                        any = true;
+                    } else {
+                        tokens.numerator = None;
+                        if self.skip_value().is_none() {
+                            break;
+                        }
+                    }
+                }
+                "denominator" => {
+                    if self.peek().is_some_and(|b| b == b'-' || b.is_ascii_digit()) {
+                        tokens.denominator = self.read_number_token();
+                        any = true;
+                    } else {
+                        tokens.denominator = None;
+                        if self.skip_value().is_none() {
+                            break;
+                        }
+                    }
+                }
+                _ => {
+                    if self.skip_value().is_none() {
+                        break;
+                    }
+                }
+            }
+            self.skip_ws();
+            if !self.consume_byte(b',') {
+                let _ = self.consume_byte(b'}');
+                break;
+            }
+        }
+        if any {
+            out.insert((pi, mi), tokens);
+        }
+    }
+}
+
+fn extract_raw_metric_tokens(raw: &str) -> BTreeMap<(usize, usize), RawMetricTokens<'_>> {
+    JsonScanner::new(raw).extract_metrics()
+}
+
+/// Nonnegative exact decimal represented as `digits * 10^exponent`.
+/// Leading zeros are stripped from `digits` (`""` means zero); trailing zeros
+/// are preserved so supplied decimal precision (`exponent.min(0)`) stays exact.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RawDecimal {
+    digits: String,
+    exponent: i64,
+}
+
+impl RawDecimal {
+    /// Parse a raw JSON number token using Python `SuppliedFloat.__str__` semantics:
+    /// - If scientific notation is present and `1e-9 <= |v| < 1e15`, preserve the
+    ///   exact supplied mantissa digits and exponent (matching `format(Decimal(text), "f")`).
+    /// - If scientific notation is present outside that range, use the IEEE-754 float's
+    ///   canonical shortest decimal string (matching `repr(float(text))`; `0.0` has
+    ///   precision `-1` because `repr(0.0) == "0.0"`).
+    /// - Otherwise preserve the exact supplied digits verbatim.
+    fn parse_supplied_json(token: &str) -> Option<Self> {
+        let trimmed = token.trim();
+        let has_exp = trimmed.contains(['e', 'E']);
+        if has_exp {
+            let f = trimmed.parse::<f64>().ok()?;
+            if !f.is_finite() {
+                return None;
+            }
+            let abs = f.abs();
+            if (1e-9..1e15).contains(&abs) {
+                return Self::parse_plain_or_exp(trimmed);
+            }
+            if f == 0.0 {
+                return Some(Self {
+                    digits: String::new(),
+                    exponent: -1,
+                });
+            }
+            let mut dec = Self::parse_plain_or_exp(&f.to_string())?;
+            dec.trim_trailing_zeros();
+            return Some(dec);
+        }
+        Self::parse_plain_or_exp(trimmed)
+    }
+
+    fn parse_plain_or_exp(token: &str) -> Option<Self> {
+        let unsigned = token.strip_prefix('-').unwrap_or(token);
+        let (mantissa, raw_exp) = match unsigned.split_once(['e', 'E']) {
+            Some((m, e)) => (m, e.parse::<i64>().ok()?),
+            None => (unsigned, 0),
+        };
+        let (int_part, frac_part) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+        if int_part.is_empty() && frac_part.is_empty() {
+            return None;
+        }
+        if !int_part.bytes().all(|b| b.is_ascii_digit())
+            || !frac_part.bytes().all(|b| b.is_ascii_digit())
+        {
+            return None;
+        }
+        let frac_len = i64::try_from(frac_part.len()).ok()?;
+        let exponent = raw_exp.checked_sub(frac_len)?;
+        let mut digits = String::with_capacity(int_part.len() + frac_part.len());
+        digits.push_str(int_part);
+        digits.push_str(frac_part);
+        let trimmed_start = digits.trim_start_matches('0');
+        let digits = trimmed_start.to_string();
+        Some(Self { digits, exponent })
+    }
+
+    fn trim_trailing_zeros(&mut self) {
+        let orig = self.digits.len();
+        let trimmed = self.digits.trim_end_matches('0').len();
+        if trimmed < orig {
+            let removed = i64::try_from(orig - trimmed).unwrap_or(0);
+            self.digits.truncate(trimmed);
+            self.exponent = self.exponent.saturating_add(removed);
+        }
+    }
+
+    fn is_zero(&self) -> bool {
+        self.digits.is_empty()
+    }
+
+    fn precision(&self) -> i64 {
+        self.exponent.min(0)
+    }
+
+    /// Convert a validated percentage in `[0, 100]` with `precision >= -6` to `value * 10^dp`.
+    fn scaled_u64(&self, dp: u32) -> Option<u64> {
+        if self.is_zero() {
+            return Some(0);
+        }
+        let mut out = self.digits.parse::<u64>().ok()?;
+        let shift = self.exponent.checked_add(i64::from(dp))?;
+        if shift >= 0 {
+            let pow = u32::try_from(shift).ok()?;
+            let factor = 10_u64.checked_pow(pow)?;
+            out = out.checked_mul(factor)?;
+        } else {
+            return None;
+        }
+        Some(out)
+    }
+}
+
+/// Arbitrary-precision unsigned integer in little-endian base `10^9` limbs.
+/// Uses `u128` intermediates for carry-free decimal arithmetic with zero binary float drift.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct BigUint {
+    limbs: Vec<u32>,
+}
+
+const LIMB_BASE: u64 = 1_000_000_000;
+
+impl BigUint {
+    fn from_decimal_digits(digits: &str) -> Self {
+        let bytes = digits.as_bytes();
+        let mut limbs = Vec::with_capacity(bytes.len().div_ceil(9));
+        let mut end = bytes.len();
+        while end > 0 {
+            let start = end.saturating_sub(9);
+            let mut val = 0u32;
+            if let Some(chunk) = bytes.get(start..end) {
+                for &b in chunk {
+                    val = val * 10 + u32::from(b.saturating_sub(b'0'));
+                }
+            }
+            limbs.push(val);
+            end = start;
+        }
+        let mut out = Self { limbs };
+        out.normalize();
+        out
+    }
+
+    fn normalize(&mut self) {
+        while self.limbs.last() == Some(&0) {
+            self.limbs.pop();
+        }
+    }
+
+    fn mul_u64(&self, m: u64) -> Self {
+        if m == 0 || self.limbs.is_empty() {
+            return Self { limbs: Vec::new() };
+        }
+        let mut limbs = Vec::with_capacity(self.limbs.len() + 2);
+        let mut carry = 0u128;
+        let m128 = u128::from(m);
+        let base128 = u128::from(LIMB_BASE);
+        for &limb in &self.limbs {
+            let prod = u128::from(limb) * m128 + carry;
+            let rem = prod % base128;
+            carry = prod / base128;
+            limbs.push(u32::try_from(rem).unwrap_or(0));
+        }
+        while carry > 0 {
+            let rem = carry % base128;
+            carry /= base128;
+            limbs.push(u32::try_from(rem).unwrap_or(0));
+        }
+        let mut out = Self { limbs };
+        out.normalize();
+        out
+    }
+
+    fn mul_pow10(&self, p: usize) -> Self {
+        if self.limbs.is_empty() || p == 0 {
+            return self.clone();
+        }
+        let whole_limbs = p / 9;
+        let rem = p % 9;
+        let scale = 10_u64.pow(u32::try_from(rem).unwrap_or(0));
+        let scaled = self.mul_u64(scale);
+        let mut limbs = vec![0u32; whole_limbs];
+        limbs.extend(scaled.limbs);
+        let mut out = Self { limbs };
+        out.normalize();
+        out
+    }
+
+    fn cmp_value(&self, other: &Self) -> std::cmp::Ordering {
+        match self.limbs.len().cmp(&other.limbs.len()) {
+            std::cmp::Ordering::Equal => {
+                for (a, b) in self.limbs.iter().rev().zip(other.limbs.iter().rev()) {
+                    match a.cmp(b) {
+                        std::cmp::Ordering::Equal => {}
+                        ord => return ord,
+                    }
+                }
+                std::cmp::Ordering::Equal
+            }
+            ord => ord,
+        }
+    }
+}
+
+enum PctCheck {
+    Ok,
+    PrecisionExceeded,
+    Inconsistent,
+}
+
+fn check_percentage_exact(num_tok: &str, den_tok: &str, val_tok: &str) -> PctCheck {
+    let (Some(mut num), Some(mut den), Some(val)) = (
+        RawDecimal::parse_supplied_json(num_tok),
+        RawDecimal::parse_supplied_json(den_tok),
+        RawDecimal::parse_supplied_json(val_tok),
+    ) else {
+        return PctCheck::Inconsistent;
+    };
+    let precision = val.precision();
+    if precision < -6 {
+        return PctCheck::PrecisionExceeded;
+    }
+    let Ok(dp) = u32::try_from(-precision) else {
+        return PctCheck::PrecisionExceeded;
+    };
+    let Some(k) = val.scaled_u64(dp) else {
+        return PctCheck::Inconsistent;
+    };
+    if num.is_zero() {
+        return if k == 0 {
+            PctCheck::Ok
+        } else {
+            PctCheck::Inconsistent
+        };
+    }
+    if den.is_zero() {
+        return PctCheck::Inconsistent;
+    }
+    num.trim_trailing_zeros();
+    den.trim_trailing_zeros();
+    let Some(shift) = num
+        .exponent
+        .checked_add(2)
+        .and_then(|s| s.checked_add(i64::from(dp)))
+        .and_then(|s| s.checked_sub(den.exponent))
+    else {
+        return PctCheck::Inconsistent;
+    };
+    let num_len = i128::try_from(num.digits.len()).unwrap_or(0);
+    let den_len = i128::try_from(den.digits.len()).unwrap_or(0);
+    let mag = num_len + i128::from(shift) - den_len;
+    if mag <= -2 {
+        return if k == 0 {
+            PctCheck::Ok
+        } else {
+            PctCheck::Inconsistent
+        };
+    }
+    if mag >= 10 {
+        return PctCheck::Inconsistent;
+    }
+
+    let n_big = BigUint::from_decimal_digits(&num.digits);
+    let d_big = BigUint::from_decimal_digits(&den.digits);
+    let (lhs_num, lhs_den) = if shift >= 0 {
+        let Ok(p) = usize::try_from(shift) else {
+            return PctCheck::Inconsistent;
+        };
+        (n_big.mul_pow10(p), d_big)
+    } else {
+        let Ok(p) = usize::try_from(-shift) else {
+            return PctCheck::Inconsistent;
+        };
+        (n_big, d_big.mul_pow10(p))
+    };
+
+    // ROUND_HALF_UP(lhs_num / lhs_den) == k iff:
+    //   (2*k - 1) * lhs_den <= 2 * lhs_num < (2*k + 1) * lhs_den
+    // (lower bound is vacuous when k == 0 since lhs_num >= 0).
+    let two_num = lhs_num.mul_u64(2);
+    let upper = lhs_den.mul_u64(2 * k + 1);
+    let lower_ok = if k == 0 {
+        true
+    } else {
+        let lower = lhs_den.mul_u64(2 * k - 1);
+        two_num.cmp_value(&lower) != std::cmp::Ordering::Less
+    };
+    let upper_ok = two_num.cmp_value(&upper) == std::cmp::Ordering::Less;
+    if lower_ok && upper_ok {
+        PctCheck::Ok
+    } else {
+        PctCheck::Inconsistent
+    }
+}
+
+/// Validate a raw JSON snapshot string while preserving supplied numeric token precision
+/// (matching Python's `SuppliedFloat` + `Decimal` `ROUND_HALF_UP` behavior).
+pub fn validate_snapshot_str(raw: &str) -> Result<Vec<String>, SnapshotError> {
+    let data: Value =
+        serde_json::from_str(raw).map_err(|e| SnapshotError(format!("invalid JSON: {e}")))?;
+    let raw_metrics = extract_raw_metric_tokens(raw);
+    validate_snapshot_inner(&data, &raw_metrics)
 }
 
 /// Validate a parsed JSON snapshot, returning non-fatal warnings or all errors joined by `\n`.
 pub fn validate_snapshot(data: &Value) -> Result<Vec<String>, SnapshotError> {
+    validate_snapshot_inner(data, &BTreeMap::new())
+}
+
+fn validate_snapshot_inner(
+    data: &Value,
+    raw_metrics: &BTreeMap<(usize, usize), RawMetricTokens<'_>>,
+) -> Result<Vec<String>, SnapshotError> {
     let Some(root) = data.as_object() else {
         return Err(SnapshotError("root: expected JSON object".to_string()));
     };
@@ -429,13 +1047,13 @@ pub fn validate_snapshot(data: &Value) -> Result<Vec<String>, SnapshotError> {
                         "{mp}: percentage requires numerator and denominator"
                     ));
                 }
-                let num = metric
-                    .get("numerator")
+                let num_opt = metric.get("numerator");
+                let den_opt = metric.get("denominator");
+                let num = num_opt
                     .filter(|v| !v.is_boolean())
                     .and_then(Value::as_f64)
                     .filter(|v| v.is_finite() && *v >= 0.0);
-                let den = metric
-                    .get("denominator")
+                let den = den_opt
                     .filter(|v| !v.is_boolean())
                     .and_then(Value::as_f64)
                     .filter(|v| v.is_finite() && *v > 0.0);
@@ -448,14 +1066,32 @@ pub fn validate_snapshot(data: &Value) -> Result<Vec<String>, SnapshotError> {
                     errors.push(format!("{mp}.denominator: finite positive number required"));
                 }
                 if is_pct
-                    && let (Some(n), Some(d), Some(v), Some(v_raw)) = (num, den, value_f64, val_opt)
+                    && let (Some(n), Some(d), Some(v), Some(n_val), Some(d_val), Some(v_val)) =
+                        (num, den, value_f64, num_opt, den_opt, val_opt)
                 {
                     if n > d || !(0.0..=100.0).contains(&v) {
                         errors.push(format!("{mp}: percentage ratio/value out of bounds"));
-                    } else if !check_percentage_consistency(n, d, v, &v_raw.to_string()) {
-                        errors.push(format!(
-                            "{mp}: percentage value inconsistent with numerator/denominator"
-                        ));
+                    } else {
+                        let raw_tok = raw_metrics.get(&(pi, mi));
+                        let n_fallback = n_val.to_string();
+                        let d_fallback = d_val.to_string();
+                        let v_fallback = v_val.to_string();
+                        let n_tok = raw_tok.and_then(|t| t.numerator).unwrap_or(&n_fallback);
+                        let d_tok = raw_tok.and_then(|t| t.denominator).unwrap_or(&d_fallback);
+                        let v_tok = raw_tok.and_then(|t| t.value).unwrap_or(&v_fallback);
+                        match check_percentage_exact(n_tok, d_tok, v_tok) {
+                            PctCheck::Ok => {}
+                            PctCheck::PrecisionExceeded => {
+                                errors.push(format!(
+                                    "{mp}.value: percentage precision exceeds six decimal places"
+                                ));
+                            }
+                            PctCheck::Inconsistent => {
+                                errors.push(format!(
+                                    "{mp}: percentage value inconsistent with numerator/denominator"
+                                ));
+                            }
+                        }
                     }
                 }
             }

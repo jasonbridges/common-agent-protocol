@@ -10,7 +10,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use cap_report::{ReportTheme, chart_svg, render_html, validate_snapshot};
+use cap_report::{ReportTheme, chart_svg, render_html, validate_snapshot_str};
 use serde_json::Value;
 
 fn usage() {
@@ -19,10 +19,13 @@ fn usage() {
     );
 }
 
-fn load_json(path: &PathBuf) -> Result<Value, String> {
+fn load_and_validate_snapshot(path: &PathBuf) -> Result<(Value, Vec<String>), String> {
     let raw = std::fs::read_to_string(path)
         .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
-    serde_json::from_str(&raw).map_err(|e| format!("invalid JSON {}: {e}", path.display()))
+    let warnings = validate_snapshot_str(&raw).map_err(|e| e.to_string())?;
+    let value =
+        serde_json::from_str(&raw).map_err(|e| format!("invalid JSON {}: {e}", path.display()))?;
+    Ok((value, warnings))
 }
 
 fn main() -> ExitCode {
@@ -37,42 +40,34 @@ fn main() -> ExitCode {
                 usage();
                 return ExitCode::FAILURE;
             };
-            let data = match load_json(&snap_path) {
+            let (data, warnings) = match load_and_validate_snapshot(&snap_path) {
                 Ok(v) => v,
                 Err(e) => {
                     eprintln!("FAILED: {e}");
                     return ExitCode::FAILURE;
                 }
             };
-            match validate_snapshot(&data) {
-                Ok(warnings) => {
-                    let projects = data
-                        .get("projects")
-                        .and_then(Value::as_array)
-                        .map_or(0, Vec::len);
-                    let items: usize =
-                        data.get("projects")
-                            .and_then(Value::as_array)
-                            .map_or(0, |ps| {
-                                ps.iter()
-                                    .map(|p| {
-                                        p.get("work_items")
-                                            .and_then(Value::as_array)
-                                            .map_or(0, Vec::len)
-                                    })
-                                    .sum()
-                            });
-                    println!("PASS: {projects} projects, {items} items; evidence checked");
-                    for w in warnings {
-                        println!("WARNING: {w}");
-                    }
-                    ExitCode::SUCCESS
-                }
-                Err(e) => {
-                    eprintln!("FAILED: {e}");
-                    ExitCode::FAILURE
-                }
+            let projects = data
+                .get("projects")
+                .and_then(Value::as_array)
+                .map_or(0, Vec::len);
+            let items: usize = data
+                .get("projects")
+                .and_then(Value::as_array)
+                .map_or(0, |ps| {
+                    ps.iter()
+                        .map(|p| {
+                            p.get("work_items")
+                                .and_then(Value::as_array)
+                                .map_or(0, Vec::len)
+                        })
+                        .sum()
+                });
+            println!("PASS: {projects} projects, {items} items; evidence checked");
+            for w in warnings {
+                println!("WARNING: {w}");
             }
+            ExitCode::SUCCESS
         }
         "render" => {
             let Some(snap_path) = args.get(1).map(PathBuf::from) else {
@@ -123,32 +118,21 @@ fn main() -> ExitCode {
                 usage();
                 return ExitCode::FAILURE;
             };
-            let data = match load_json(&snap_path) {
+            let (data, _warnings) = match load_and_validate_snapshot(&snap_path) {
                 Ok(v) => v,
                 Err(e) => {
                     eprintln!("FAILED: {e}");
                     return ExitCode::FAILURE;
                 }
             };
-            if let Err(e) = validate_snapshot(&data) {
-                eprintln!("FAILED: {e}");
-                return ExitCode::FAILURE;
-            }
             let prev = match previous {
-                Some(ref p) => {
-                    let v = match load_json(p) {
-                        Ok(v) => v,
-                        Err(e) => {
-                            eprintln!("FAILED: {e}");
-                            return ExitCode::FAILURE;
-                        }
-                    };
-                    if let Err(e) = validate_snapshot(&v) {
+                Some(ref p) => match load_and_validate_snapshot(p) {
+                    Ok((v, _)) => Some(v),
+                    Err(e) => {
                         eprintln!("FAILED: {e}");
                         return ExitCode::FAILURE;
                     }
-                    Some(v)
-                }
+                },
                 None => None,
             };
             let theme = match ReportTheme::load(&theme_path, &tokens_path) {
