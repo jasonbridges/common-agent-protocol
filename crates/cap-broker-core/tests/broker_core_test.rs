@@ -412,3 +412,75 @@ fn stage_identity_plan_and_receipt_roundtrip() {
         Some("reserved")
     );
 }
+
+#[test]
+fn evidence_pr_maps_claim_and_owner_review() {
+    use cap_broker_core::{
+        PROVENANCE_PREFIX, PROVENANCE_SUFFIX, body_closes_issue, claim_body, claim_provenance,
+        decode_record, owner_review_verified, pr_maps_issue, validate_pr_metadata,
+    };
+
+    let body = "\
+## Issue
+Closes #42
+
+## Claim
+work/issue-42
+
+## Changed paths
+- `crates/cap-broker-core/src/lib.rs`
+
+## Tests
+bazel test //...
+
+## Rollback
+Revert commit.
+
+## SSO impact
+None.
+
+## Coordination
+None.
+";
+    assert!(body_closes_issue(body, 42));
+    assert!(!body_closes_issue(body, 99));
+    assert!(validate_pr_metadata(42, "work/issue-42", "Demo PR", body).is_ok());
+    assert!(validate_pr_metadata(99, "work/issue-42", "Demo PR", body).is_err());
+
+    let pr = json!({
+        "base": {"ref": "main"},
+        "head": {"ref": "work/issue-42", "repo": {"full_name": "jasonbridges/common-agent-protocol"}},
+        "body": body,
+    });
+    assert!(pr_maps_issue(
+        &pr,
+        "jasonbridges/common-agent-protocol",
+        42,
+        "work/issue-42"
+    ));
+    assert!(!pr_maps_issue(&pr, "other/repo", 42, "work/issue-42"));
+
+    let Command::V1(req) =
+        parse_command_body(&wrap_hidden(&v1_payload()), 42, 55, Some(377)).expect("v1")
+    else {
+        panic!("expected v1");
+    };
+    let rendered = claim_body(&req, "homelab-agent-bot").expect("claim body");
+    assert!(rendered.starts_with("BOT CLAIM"));
+    let decoded = decode_record(&rendered, PROVENANCE_PREFIX, PROVENANCE_SUFFIX)
+        .expect("decode")
+        .expect("present");
+    assert_eq!(decoded, claim_provenance(&req).expect("prov"));
+
+    // Owner review verification: requested reviewer or matching review on head SHA.
+    let requested = json!({"users": [{"login": "jasonbridges"}]});
+    assert!(owner_review_verified("jasonbridges", HEAD_SHA, &requested, &[]).expect("req"));
+    let empty_req = json!({"users": []});
+    let reviews = [json!({
+        "user": {"login": "jasonbridges"},
+        "commit_id": HEAD_SHA,
+        "state": "APPROVED"
+    })];
+    assert!(owner_review_verified("jasonbridges", HEAD_SHA, &empty_req, &reviews).expect("rev"));
+    assert!(!owner_review_verified("jasonbridges", "0000", &empty_req, &reviews).expect("stale"));
+}

@@ -19,6 +19,7 @@ rust_library(
     srcs = [
         "src/envelope.rs",
         "src/error.rs",
+        "src/evidence.rs",
         "src/lib.rs",
         "src/schema.rs",
         "src/scope.rs",

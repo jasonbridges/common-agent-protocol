@@ -12,6 +12,7 @@
 
 pub mod envelope;
 pub mod error;
+pub mod evidence;
 pub mod schema;
 pub mod scope;
 pub mod stage;
@@ -21,6 +22,10 @@ pub use envelope::{
     decode_hidden_envelope, payload_from_body, without_attribution_footer,
 };
 pub use error::BrokerError;
+pub use evidence::{
+    PROVENANCE_PREFIX, RefEvidence, body_closes_issue, claim_body, claim_provenance,
+    owner_review_verified, pr_maps_issue, validate_pr_metadata,
+};
 pub use schema::{
     Command, DEFAULT_PLANNING_ISSUE, FileEntry, MAX_BLOB_BYTES, MAX_BODY_BYTES, MAX_FILES,
     MAX_TOTAL_INLINE_BYTES, Request, V2Command, V2Operation, git_blob_sha, parse_command_body,
