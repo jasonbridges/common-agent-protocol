@@ -1,0 +1,9 @@
+# Repository-owned dependency resolution must match the committed lockfile.
+common --lockfile_mode=error
+
+# Rust parallelism & consistent repo-wide style/lint configuration.
+build --@rules_rust//rust/settings:pipelined_compilation=true
+build --@rules_rust//rust/settings:rustfmt.toml=//:rustfmt.toml
+build --@rules_rust//rust/settings:clippy.toml=//:clippy.toml
+
+test --test_output=errors

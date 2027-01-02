@@ -1,0 +1,17 @@
+[package]
+name = "cap-third-party-deps"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Vetted pure-Rust dependency universe for common-agent-protocol (@cap_crates)."
+
+[dependencies]
+base64 = "0.22"
+hex = "0.4"
+miniz_oxide = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha1 = "0.10"
+sha2 = "0.10"
+thiserror = "2"
+time = { version = "0.3", features = ["parsing"] }

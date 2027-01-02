@@ -1,0 +1,26 @@
+#![forbid(unsafe_code)]
+#![deny(
+    clippy::all,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+//! Pure, zero-I/O protocol core for the Common Agent Protocol GitHub App command broker.
+//!
+//! Ported from `scripts/agent-command-broker.py` as the first Rust crate in CAP.
+
+pub mod envelope;
+pub mod error;
+pub mod schema;
+
+pub use envelope::{
+    HIDDEN_PREFIX, HIDDEN_SUFFIX, MAX_COMMENT_BYTES, MAX_DECODED_ENVELOPE_BYTES, PREFIX,
+    decode_hidden_envelope, payload_from_body, without_attribution_footer,
+};
+pub use error::BrokerError;
+pub use schema::{
+    Command, DEFAULT_PLANNING_ISSUE, FileEntry, MAX_BLOB_BYTES, MAX_BODY_BYTES, MAX_FILES,
+    MAX_TOTAL_INLINE_BYTES, Request, V2Command, V2Operation, git_blob_sha, parse_command_body,
+    request_sha256, sha256_hex, validate_path,
+};
