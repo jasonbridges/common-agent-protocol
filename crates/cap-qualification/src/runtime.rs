@@ -1,4 +1,9 @@
 //! Runtime lock verification, SHA-256 helpers, and qualification receipt generation.
+//!
+//! This module is a source-only Rust parity helper and is not yet a qualified
+//! runtime replacement: the current `cap-qualification` CLI does not invoke
+//! [`verify_runtime_lock`], and `docs/design-system/qualification/render.py`
+//! remains authoritative.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -32,6 +37,12 @@ pub fn sha256_file(path: &Path) -> Result<String, QualificationError> {
 }
 
 /// Verify an observed runtime profile, source npm lock hash, and deterministic environment against `runtime-lock.json`.
+///
+/// Requires `replay_environment` to be present as a JSON object with string values,
+/// matching `docs/design-system/qualification/render.py` (`verify_runtime`).
+/// This helper is not yet a qualified runtime replacement and is not invoked by
+/// the current `cap-qualification` CLI; `docs/design-system/qualification/render.py`
+/// remains authoritative.
 pub fn verify_runtime_lock(
     lock_json: &str,
     observed: &RuntimeProfile,
@@ -56,17 +67,24 @@ pub fn verify_runtime_lock(
             "source npm lock differs from installed tools".to_owned(),
         ));
     }
-    if let Some(replay_env) = lock_val
+    let replay_env = lock_val
         .get("replay_environment")
         .and_then(Value::as_object)
-    {
-        for (key, wanted_val) in replay_env {
-            let wanted = wanted_val.as_str().unwrap_or_default();
-            if env.get(key).map(String::as_str) != Some(wanted) {
-                return Err(QualificationError(format!(
-                    "required deterministic environment setting: {key}={wanted}"
-                )));
-            }
+        .ok_or_else(|| {
+            QualificationError(
+                "missing or invalid replay_environment in runtime-lock.json".to_owned(),
+            )
+        })?;
+    for (key, wanted_val) in replay_env {
+        let wanted = wanted_val.as_str().ok_or_else(|| {
+            QualificationError(format!(
+                "invalid non-string replay_environment value for {key}"
+            ))
+        })?;
+        if env.get(key).map(String::as_str) != Some(wanted) {
+            return Err(QualificationError(format!(
+                "required deterministic environment setting: {key}={wanted}"
+            )));
         }
     }
     let qualified_image = lock_val

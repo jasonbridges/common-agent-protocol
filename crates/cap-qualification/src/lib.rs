@@ -9,6 +9,11 @@
 //! Qualification utilities for CAP's design-system renderer fixtures.
 //!
 //! Ported from `docs/design-system/qualification/{normalize_cad,render}.py`.
+//!
+//! This crate is a source-only Rust parity helper and is not yet a qualified
+//! runtime replacement: the current `cap-qualification` CLI does not invoke
+//! [`verify_runtime_lock`], and `docs/design-system/qualification/render.py`
+//! remains authoritative.
 
 pub mod cad;
 pub mod mesh;

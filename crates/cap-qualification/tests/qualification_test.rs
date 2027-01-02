@@ -4,7 +4,8 @@ use std::collections::BTreeMap;
 use std::fs;
 
 use cap_qualification::{
-    RuntimeProfile, check_mesh, normalize_cad_svg, order_facets, verify_runtime_lock,
+    QualificationError, RuntimeProfile, check_mesh, normalize_cad_svg, order_facets,
+    verify_runtime_lock,
 };
 use serde_json::json;
 
@@ -75,15 +76,19 @@ fn normalize_cad_matches_exported_plate_svg_and_rejects_bad_inputs() {
     assert!(normalize_cad_svg(&raw_openscad, &bad_params, &tokens).is_err());
 }
 
-#[test]
-fn verify_runtime_lock_enforces_exact_match() {
-    let profile = RuntimeProfile {
+fn sample_profile() -> RuntimeProfile {
+    RuntimeProfile {
         versions: BTreeMap::from([("graphviz".to_owned(), "2.43.0".to_owned())]),
         executables: BTreeMap::from([("/usr/bin/dot".to_owned(), "abc".to_owned())]),
         package_inventory_sha256: "inv".to_owned(),
         npm_lock_sha256: "npm".to_owned(),
         fonts: BTreeMap::new(),
-    };
+    }
+}
+
+#[test]
+fn verify_runtime_lock_enforces_exact_match() {
+    let profile = sample_profile();
     let lock = json!({
         "qualified_image": "sha256:deadbeef",
         "runtime": profile,
@@ -96,6 +101,76 @@ fn verify_runtime_lock_enforces_exact_match() {
         verify_runtime_lock(&lock, &profile, "npm", &env),
         Ok("sha256:deadbeef".to_owned())
     );
-    assert!(verify_runtime_lock(&lock, &profile, "wrong", &env).is_err());
-    assert!(verify_runtime_lock(&lock, &profile, "npm", &BTreeMap::new()).is_err());
+    assert_eq!(
+        verify_runtime_lock(&lock, &profile, "wrong", &env),
+        Err(QualificationError(
+            "source npm lock differs from installed tools".to_owned()
+        ))
+    );
+    assert_eq!(
+        verify_runtime_lock(&lock, &profile, "npm", &BTreeMap::new()),
+        Err(QualificationError(
+            "required deterministic environment setting: LC_ALL=C".to_owned()
+        ))
+    );
+    let mismatched_env = BTreeMap::from([("LC_ALL".to_owned(), "en_US.UTF-8".to_owned())]);
+    assert_eq!(
+        verify_runtime_lock(&lock, &profile, "npm", &mismatched_env),
+        Err(QualificationError(
+            "required deterministic environment setting: LC_ALL=C".to_owned()
+        ))
+    );
+}
+
+#[test]
+fn verify_runtime_lock_rejects_missing_or_non_object_replay_environment() {
+    let profile = sample_profile();
+    let env = BTreeMap::from([("LC_ALL".to_owned(), "C".to_owned())]);
+    let expected_err = Err(QualificationError(
+        "missing or invalid replay_environment in runtime-lock.json".to_owned(),
+    ));
+
+    let missing_lock = json!({
+        "qualified_image": "sha256:deadbeef",
+        "runtime": profile,
+    })
+    .to_string();
+    assert_eq!(
+        verify_runtime_lock(&missing_lock, &profile, "npm", &env),
+        expected_err
+    );
+
+    for bad_value in [json!(null), json!([]), json!("LC_ALL=C"), json!(42)] {
+        let lock = json!({
+            "qualified_image": "sha256:deadbeef",
+            "runtime": profile,
+            "replay_environment": bad_value,
+        })
+        .to_string();
+        assert_eq!(
+            verify_runtime_lock(&lock, &profile, "npm", &env),
+            expected_err
+        );
+    }
+}
+
+#[test]
+fn verify_runtime_lock_rejects_non_string_replay_environment_values() {
+    let profile = sample_profile();
+    let env = BTreeMap::from([("LC_ALL".to_owned(), "".to_owned())]);
+
+    for bad_value in [json!(123), json!(null), json!(true)] {
+        let lock = json!({
+            "qualified_image": "sha256:deadbeef",
+            "runtime": profile,
+            "replay_environment": { "LC_ALL": bad_value },
+        })
+        .to_string();
+        assert_eq!(
+            verify_runtime_lock(&lock, &profile, "npm", &env),
+            Err(QualificationError(
+                "invalid non-string replay_environment value for LC_ALL".to_owned()
+            ))
+        );
+    }
 }
